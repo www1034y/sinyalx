@@ -114,8 +114,13 @@ async function fget(url,ms=15000,text){const c=new AbortController(),t=setTimeou
 const viaW=u=>WORKER()+'/?u='+encodeURIComponent(u);
 async function loadYahoo(a){
   if(!WORKER())throw new Error('Worker adresi yok');
-  const j=await fget(viaW(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(a.y)}?range=1y&interval=1d`));
-  const r=j.chart&&j.chart.result&&j.chart.result[0];if(!r)throw new Error('Veri yok');
+  let j,err;
+  for(const host of['query1','query2']){
+    try{j=await fget(viaW(`https://${host}.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(a.y)}?range=1y&interval=1d`));if(j&&j.chart&&j.chart.result&&j.chart.result[0])break;err=new Error((j&&j.chart&&j.chart.error&&j.chart.error.description)||'Yahoo boş yanıt verdi');j=null}
+    catch(e){err=e}
+  }
+  if(!j)throw err||new Error('Veri yok');
+  const r=j.chart.result[0];
   const ts=r.timestamp||[],q=r.indicators.quote[0],c=[],h=[],l=[],o=[],v=[],t=[];
   for(let i=0;i<ts.length;i++)if(q.close[i]!=null){c.push(q.close[i]);h.push(q.high&&q.high[i]!=null?q.high[i]:q.close[i]);l.push(q.low&&q.low[i]!=null?q.low[i]:q.close[i]);o.push(q.open&&q.open[i]!=null?q.open[i]:q.close[i]);v.push(q.volume&&q.volume[i]||0);t.push(ts[i])}
   const live=r.meta&&r.meta.regularMarketPrice;
@@ -135,10 +140,10 @@ function derive(){
 async function loadOne(a){
   if(a.src==='derived')return;
   try{const d=await loadYahoo(a);Object.assign(a,d);a.status='ok';a.upd=Date.now();a.err=null}
-  catch(e){a.err=e.message;if(!a.closes)a.status='err'}
+  catch(e){a.err=e.message;LASTERR=e.message;if(!a.closes)a.status='err'}
 }
 async function pool(items,fn,n=4){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const a=items[i++];await fn(a)}}))}
-let busy=false;
+let busy=false,LASTERR='';
 function saveCache(){const c={};ASSETS.forEach(a=>{if(a.closes)c[a.sym]={closes:a.closes,high:a.high,low:a.low,open:a.open,vol:a.vol,times:a.times,upd:a.upd,news:a.news}});store.set('sx-cache3',c)}
 async function loadAll(){
   if(busy)return;busy=true;
@@ -367,6 +372,7 @@ function refresh(){
 function setStatus(){
   const st=$('#st'),ok=ASSETS.filter(a=>a.an).length,tot=ASSETS.length;
   if(!WORKER()){st.className='warn';st.innerHTML='Veri için ⚙ Ayarlar’dan Worker adresini gir.';return}
+  if(ok===0&&!busy&&LASTERR){st.className='warn';st.innerHTML=`Veri alınamadı: ${esc(LASTERR)}<br><small>${/Failed to fetch|NetworkError|abort|Load failed/i.test(LASTERR)?'Worker adresine ulaşılamıyor. ⚙ Ayarlar’dan adresi kontrol et (https:// ile başlamalı, sonunda / olmamalı).':/HTTP (403|429|5\d\d)|boş yanıt/i.test(LASTERR)?'Worker çalışıyor ama Yahoo veri vermedi. Birkaç dakika sonra ⟳ ile tekrar dene.':'⚙ Ayarlar’dan Bağlantıyı test et ile ayrıntıya bak.'}</small>`;return}
   const t=Math.max(0,...ASSETS.map(a=>a.upd||0));
   st.className=ok<tot/2?'warn':'';st.textContent=`${ok}/${tot} varlık · güncelleme ${t?new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'–'} · fiyatlar ~15 dk gecikmeli${scanState.run?` · tarama ${scanState.done}/${scanState.total}`:''}`;
 }
