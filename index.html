@@ -102,9 +102,9 @@ let custom=store.get('sx-custom',[]).filter(c=>c.cat==='bist');
 let ASSETS=[];
 const favs=new Set(store.get('sx-favs',[]));
 function buildAssets(){
-  ASSETS=[...BASE,...custom].map(a=>Object.assign({closes:null,high:null,low:null,vol:null,times:null,status:'loading',news:[],sent:0,an:null,sc:0,lb:'—',chg:0},a));
-  const c=store.get('sx-cache2',{});
-  ASSETS.forEach(a=>{a.fav=favs.has(a.sym);const k=c[a.sym];if(k&&k.closes){a.closes=k.closes;a.high=k.high;a.low=k.low;a.vol=k.vol;a.times=k.times;a.status='ok';a.upd=k.upd}if(k&&k.news){a.news=k.news;a.sent=sentOf(a.news)}});
+  ASSETS=[...BASE,...custom].map(a=>Object.assign({closes:null,high:null,low:null,open:null,vol:null,times:null,status:'loading',news:[],sent:0,an:null,sc:0,lb:'—',chg:0},a));
+  const c=store.get('sx-cache3',{});
+  ASSETS.forEach(a=>{a.fav=favs.has(a.sym);const k=c[a.sym];if(k&&k.closes){a.closes=k.closes;a.high=k.high;a.low=k.low;a.open=k.open||k.closes;a.vol=k.vol;a.times=k.times;a.status='ok';a.upd=k.upd}if(k&&k.news){a.news=k.news;a.sent=sentOf(a.news)}});
 }
 const MARKET={news:[],sent:0};
 const WORKER=()=>(store.get('sx-worker','')||'').trim().replace(/\/+$/,'');
@@ -116,21 +116,21 @@ async function loadYahoo(a){
   if(!WORKER())throw new Error('Worker adresi yok');
   const j=await fget(viaW(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(a.y)}?range=1y&interval=1d`));
   const r=j.chart&&j.chart.result&&j.chart.result[0];if(!r)throw new Error('Veri yok');
-  const ts=r.timestamp||[],q=r.indicators.quote[0],c=[],h=[],l=[],v=[],t=[];
-  for(let i=0;i<ts.length;i++)if(q.close[i]!=null){c.push(q.close[i]);h.push(q.high&&q.high[i]!=null?q.high[i]:q.close[i]);l.push(q.low&&q.low[i]!=null?q.low[i]:q.close[i]);v.push(q.volume&&q.volume[i]||0);t.push(ts[i])}
+  const ts=r.timestamp||[],q=r.indicators.quote[0],c=[],h=[],l=[],o=[],v=[],t=[];
+  for(let i=0;i<ts.length;i++)if(q.close[i]!=null){c.push(q.close[i]);h.push(q.high&&q.high[i]!=null?q.high[i]:q.close[i]);l.push(q.low&&q.low[i]!=null?q.low[i]:q.close[i]);o.push(q.open&&q.open[i]!=null?q.open[i]:q.close[i]);v.push(q.volume&&q.volume[i]||0);t.push(ts[i])}
   const live=r.meta&&r.meta.regularMarketPrice;
   if(live&&c.length){const lt=r.meta.regularMarketTime||t[t.length-1];
     if(new Date(lt*1000).toDateString()===new Date(t[t.length-1]*1000).toDateString()){c[c.length-1]=live;h[h.length-1]=Math.max(h[h.length-1],live);l[l.length-1]=Math.min(l[l.length-1],live)}
-    else{c.push(live);h.push(live);l.push(live);v.push(0);t.push(lt)}}
-  return{closes:c,high:h,low:l,vol:v,times:t};
+    else{c.push(live);h.push(live);l.push(live);o.push(live);v.push(0);t.push(lt)}}
+  return{closes:c,high:h,low:l,open:o,vol:v,times:t};
 }
 function derive(){
   const g=ASSETS.find(a=>a.sym==='GRAM'),x=ASSETS.find(a=>a.sym==='XAU'),u=ASSETS.find(a=>a.sym==='USDTRY');
   if(!g||!x||!u||!x.closes||!u.closes)return;
   const day=t=>Math.floor(t/86400),m=new Map();u.times.forEach((t,i)=>m.set(day(t),u.closes[i]));
-  let last=u.closes[0];const c=[],h=[],l=[],v=[],t=[];
-  x.times.forEach((tt,i)=>{const f=m.get(day(tt));if(f!=null)last=f;const k=last/31.1035;c.push(x.closes[i]*k);h.push(x.high[i]*k);l.push(x.low[i]*k);v.push(0);t.push(tt)});
-  g.closes=c;g.high=h;g.low=l;g.vol=v;g.times=t;g.status='ok';g.upd=Date.now();
+  let last=u.closes[0];const c=[],h=[],l=[],o=[],v=[],t=[];
+  x.times.forEach((tt,i)=>{const f=m.get(day(tt));if(f!=null)last=f;const k=last/31.1035;c.push(x.closes[i]*k);h.push(x.high[i]*k);l.push(x.low[i]*k);o.push(x.open[i]*k);v.push(0);t.push(tt)});
+  g.closes=c;g.high=h;g.low=l;g.open=o;g.vol=v;g.times=t;g.status='ok';g.upd=Date.now();
 }
 async function loadOne(a){
   if(a.src==='derived')return;
@@ -139,7 +139,7 @@ async function loadOne(a){
 }
 async function pool(items,fn,n=4){let i=0;await Promise.all(Array.from({length:n},async()=>{while(i<items.length){const a=items[i++];await fn(a)}}))}
 let busy=false;
-function saveCache(){const c={};ASSETS.forEach(a=>{if(a.closes)c[a.sym]={closes:a.closes,high:a.high,low:a.low,vol:a.vol,times:a.times,upd:a.upd,news:a.news}});store.set('sx-cache2',c)}
+function saveCache(){const c={};ASSETS.forEach(a=>{if(a.closes)c[a.sym]={closes:a.closes,high:a.high,low:a.low,open:a.open,vol:a.vol,times:a.times,upd:a.upd,news:a.news}});store.set('sx-cache3',c)}
 async function loadAll(){
   if(busy)return;busy=true;
   await pool(ASSETS.filter(a=>a.src!=='derived'),loadOne);derive();saveCache();
@@ -192,12 +192,13 @@ async function loadAllNews(){
 // ---------- göstergeler ----------
 const sum=(a,i,j)=>{let s=0;for(let k=i;k<j;k++)s+=a[k];return s};
 const sma=(c,n)=>c.length<n?null:sum(c,c.length-n,c.length)/n;
+const clamp=(x,a=-1,b=1)=>Math.max(a,Math.min(b,x));
 function ema(c,n){const k=2/(n+1);let e=c[0];const o=[e];for(let i=1;i<c.length;i++){e=c[i]*k+e*(1-k);o.push(e)}return o}
-function rsi(c,n=14){if(c.length<n+1)return 50;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];d>=0?g+=d:l-=d}g/=n;l/=n;
-  for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n}return l===0?100:100-100/(1+g/l)}
+function rsiSeries(c,n=14){const o=new Array(c.length).fill(null);if(c.length<n+1)return o;let g=0,l=0;for(let i=1;i<=n;i++){const d=c[i]-c[i-1];d>=0?g+=d:l-=d}g/=n;l/=n;o[n]=l===0?100:100-100/(1+g/l);
+  for(let i=n+1;i<c.length;i++){const d=c[i]-c[i-1];g=(g*(n-1)+Math.max(d,0))/n;l=(l*(n-1)+Math.max(-d,0))/n;o[i]=l===0?100:100-100/(1+g/l)}return o}
 function macd(c){const a=ema(c,12),b=ema(c,26),m=a.map((x,i)=>x-b[i]),s=ema(m,9),h=m.map((x,i)=>x-s[i]);return{h:h[h.length-1],hp:h[h.length-2]}}
-function boll(c,n=20){const m=sma(c,n),sl=c.slice(-n),sd=Math.sqrt(sl.reduce((s,x)=>s+(x-m)**2,0)/n);return{pb:sd?(c[c.length-1]-(m-2*sd))/(4*sd):.5,bw:m?4*sd/m:0}}
-function atrT(h,l,c,n=14){let s=0;for(let i=c.length-n;i<c.length;i++)s+=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));let r=s/n;if(!r){for(let i=c.length-n;i<c.length;i++)s+=Math.abs(c[i]-c[i-1]);r=s/n*1.25}return r}
+function boll(c,n=20){const m=sma(c,n),sl=c.slice(-n),sd=Math.sqrt(sl.reduce((s,x)=>s+(x-m)**2,0)/n);return{pb:sd?(c[c.length-1]-(m-2*sd))/(4*sd):.5}}
+function atrT(h,l,c,n=14){let s=0;for(let i=c.length-n;i<c.length;i++)s+=Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1]));let r=s/n;if(!r){s=0;for(let i=c.length-n;i<c.length;i++)s+=Math.abs(c[i]-c[i-1]);r=s/n*1.25}return r}
 function stoch(h,l,c,n=14){const H=Math.max(...h.slice(-n)),L=Math.min(...l.slice(-n));return H===L?50:(c[c.length-1]-L)/(H-L)*100}
 function adx(h,l,c,n=14){
   const L=c.length;if(L<2*n+2)return null;const tr=[],pd=[],md=[];
@@ -207,72 +208,146 @@ function adx(h,l,c,n=14){
     const pi=100*p/(a||1),mi=100*m/(a||1);dx.push({pi,mi,d:100*Math.abs(pi-mi)/((pi+mi)||1)})}
   let x=dx.slice(0,n).reduce((s,e)=>s+e.d,0)/n;for(let i=n;i<dx.length;i++)x=(x*(n-1)+dx[i].d)/n;
   const z=dx[dx.length-1];return{adx:x,pdi:z.pi,mdi:z.mi}}
-const lab=s=>s>=60?'GÜÇLÜ AL':s>=25?'AL':s<=-60?'GÜÇLÜ SAT':s<=-25?'SAT':'TUT';
+function supertrend(h,l,c,n=10,m=3){
+  const L=c.length;if(L<n+5)return null;const tr=[0];for(let i=1;i<L;i++)tr.push(Math.max(h[i]-l[i],Math.abs(h[i]-c[i-1]),Math.abs(l[i]-c[i-1])));
+  const at=new Array(L).fill(0);let a=sum(tr,1,n+1)/n;at[n]=a;for(let i=n+1;i<L;i++){a=(a*(n-1)+tr[i])/n;at[i]=a}
+  let fu=0,fl=0,dir=1,age=0;
+  for(let i=n;i<L;i++){const mid=(h[i]+l[i])/2,bu=mid+m*at[i],bl=mid-m*at[i];
+    if(i===n){fu=bu;fl=bl;dir=c[i]>mid?1:-1}
+    else{fu=(bu<fu||c[i-1]>fu)?bu:fu;fl=(bl>fl||c[i-1]<fl)?bl:fl;const pd=dir;if(dir===1&&c[i]<fl)dir=-1;else if(dir===-1&&c[i]>fu)dir=1;age=dir!==pd?0:age+1}}
+  return{dir,age,level:dir===1?fl:fu}}
+function ichimoku(h,l,c){
+  const L=c.length;if(L<80)return null;
+  const mm=(i,n)=>(Math.max(...h.slice(i-n+1,i+1))+Math.min(...l.slice(i-n+1,i+1)))/2;
+  const i=L-1,ten=mm(i,9),kij=mm(i,26),j=i-26,sa=(mm(j,9)+mm(j,26))/2,sb=mm(j,52),top=Math.max(sa,sb),bot=Math.min(sa,sb),p=c[i];
+  return{pos:p>top?1:p<bot?-1:0,tk:ten>kij?1:-1,top,bot}}
+function obvSlope(c,v,n=20){const L=c.length;if(L<=n+1)return null;let o=0;const s=[0];for(let i=1;i<L;i++){o+=c[i]>c[i-1]?v[i]:c[i]<c[i-1]?-v[i]:0;s.push(o)}const tv=sum(v,L-n,L);return tv?clamp((s[L-1]-s[L-1-n])/tv):null}
+function divergence(c,r){const L=c.length;if(L<45)return 0;
+  const idx=(a,b,f)=>{let k=a;for(let i=a;i<b;i++)if(f(c[i],c[k]))k=i;return k};
+  const l2=idx(L-12,L,(x,y)=>x<y),l1=idx(L-40,L-14,(x,y)=>x<y);
+  if(c[l2]<c[l1]*.995&&r[l2]!=null&&r[l1]!=null&&r[l2]>r[l1]+3&&r[l1]<45)return 1;
+  const h2=idx(L-12,L,(x,y)=>x>y),h1=idx(L-40,L-14,(x,y)=>x>y);
+  if(c[h2]>c[h1]*1.005&&r[h2]!=null&&r[h1]!=null&&r[h2]<r[h1]-3&&r[h1]>55)return -1;
+  return 0}
+function candle(d,s20){const i=d.c.length-1;if(i<2||!d.o)return null;const o=d.o[i],c=d.c[i],h=d.h[i],l=d.l[i],po=d.o[i-1],pc=d.c[i-1],body=Math.abs(c-o),rng=(h-l)||1e-9,up=h-Math.max(o,c),lo=Math.min(o,c)-l;
+  if(pc<po&&c>o&&o<=pc&&c>=po&&body>Math.abs(pc-po))return{n:'Yükselen yutan mum (alıcılar devraldı)',d:1};
+  if(pc>po&&c<o&&o>=pc&&c<=po&&body>Math.abs(pc-po))return{n:'Düşen yutan mum (satıcılar devraldı)',d:-1};
+  if(body>0&&lo>=2*body&&up<=body*.6&&body/rng<.4&&c<s20)return{n:'Çekiç mumu (dipten dönüş ihtimali)',d:1};
+  if(body>0&&up>=2*body&&lo<=body*.6&&body/rng<.4&&c>s20)return{n:'Kayan yıldız (tepeden dönüş ihtimali)',d:-1};
+  return null}
+function weekly(d){const W={c:[],h:[],l:[],v:[]};let k=null;
+  for(let i=0;i<d.c.length;i++){const wk=Math.floor((d.t[i]/86400+3)/7);
+    if(wk!==k){k=wk;W.c.push(d.c[i]);W.h.push(d.h[i]);W.l.push(d.l[i]);W.v.push(d.v[i])}
+    else{const j=W.c.length-1;W.c[j]=d.c[i];W.h[j]=Math.max(W.h[j],d.h[i]);W.l[j]=Math.min(W.l[j],d.l[i]);W.v[j]+=d.v[i]}}
+  return W}
+const lab=s=>s>=50?'GÜÇLÜ AL':s>=22?'AL':s<=-50?'GÜÇLÜ SAT':s<=-22?'SAT':'TUT';
 const cls=l=>l==='—'?'b-na':l.includes('AL')?'b-al':l.includes('SAT')?'b-sat':'b-tut';
 const MIN=60;
 const ret=(c,n)=>c.length>n?c[c.length-1]/c[c.length-1-n]-1:null;
-function analyze(d,sent=0,rel=null){
-  const c=d.c,h=d.h,l=d.l,v=d.v,p=c[c.length-1],R=rsi(c),M=macd(c),B=boll(c),s20=sma(c,20),s50=sma(c,50),s200=sma(c,200),at=atrT(h,l,c),K=stoch(h,l,c),X=adx(h,l,c);
+const CATN={trend:'Trend',mom:'Momentum',mr:'Aşırılık ve dönüş',vol:'Hacim',rel:'Piyasa ve göreceli güç',news:'Haber'};
+const WS={short:{trend:{trend:.40,mom:.25,mr:.05,vol:.10,rel:.12,news:.08},range:{trend:.15,mom:.15,mr:.38,vol:.10,rel:.10,news:.12},normal:{trend:.30,mom:.22,mr:.18,vol:.10,rel:.12,news:.08}},
+  long:{trend:.40,mom:.25,mr:.10,vol:.08,rel:.12,news:.05}};
+function combine(cats,w){
+  let ws=0,s=0;for(const k in w){if(cats[k].av===false)continue;ws+=w[k];s+=w[k]*cats[k].s}
+  const score=Math.round(ws?s/ws*100:0),dir=Math.sign(score);let n=0,ag=0;
+  for(const k in cats){if(cats[k].av===false)continue;if(Math.abs(cats[k].s)>=.15){n++;if(Math.sign(cats[k].s)===dir)ag++}}
+  const ratio=n?ag/n:0,lvl=n>=3&&ratio>=.75?'Yüksek':n>=2&&ratio>=.55?'Orta':'Düşük';
+  let lb=lab(score);if(lb!=='TUT'&&lvl==='Düşük')lb='TUT';if(lb.startsWith('GÜÇLÜ')&&lvl!=='Yüksek')lb=score>0?'AL':'SAT';
+  return{score,lvl,ag,n,lb}}
+const mk=()=>({s:0,n:[]});
+function analyze(d,sent=0,hasNews=false,rel=null,mkt=null){
+  const c=d.c,h=d.h,l=d.l,v=d.v,L=c.length,p=c[L-1];
+  const rsS=rsiSeries(c),R=rsS[L-1]??50,M=macd(c),B=boll(c),s20=sma(c,20),s50=sma(c,50),s200=sma(c,200),at=atrT(h,l,c),K=stoch(h,l,c),X=adx(h,l,c);
+  const ST=supertrend(h,l,c),IC=ichimoku(h,l,c),dv=divergence(c,rsS),cd=candle(d,s20),W=weekly(d);
   const mom90=ret(c,90)??(p/c[0]-1),mom10=ret(c,10)??0,mom30=ret(c,30);
-  const hasVol=v&&sum(v,Math.max(0,v.length-20),v.length)>0;
-  const vr=hasVol?(sum(v,v.length-5,v.length)/5)/((sum(v,v.length-20,v.length)/20)||1):null;
-  const n20=Math.min(20,c.length),n60=Math.min(60,c.length),n252=c.length;
+  const hasVol=!!v&&L>25&&sum(v,L-20,L)>0,vr=hasVol?(sum(v,L-5,L)/5)/((sum(v,L-20,L)/20)||1):null,ob20=hasVol?obvSlope(c,v,20):null,ob60=hasVol?obvSlope(c,v,60):null;
+  const n20=Math.min(20,L),n60=Math.min(60,L);
   const sup=Math.min(...l.slice(-n20)),res=Math.max(...h.slice(-n20)),sup60=Math.min(...l.slice(-n60)),res60=Math.max(...h.slice(-n60));
-  const hi52=Math.max(...h.slice(-n252)),lo52=Math.min(...l.slice(-n252)),pos52=hi52===lo52?.5:(p-lo52)/(hi52-lo52);
-  // kısa vade
-  let s=0;const rs=[];
-  if(R<30){s+=2;rs.push(`RSI ${R.toFixed(0)}: aşırı satım, tepki yükselişi olası`)}
-  else if(R<42){s+=1;rs.push(`RSI ${R.toFixed(0)}: zayıf ama toparlanmaya açık`)}
-  else if(R>70){s-=2;rs.push(`RSI ${R.toFixed(0)}: aşırı alım, düzeltme riski`)}
-  else if(R>62){s-=1;rs.push(`RSI ${R.toFixed(0)}: ısınmış`)}
-  else rs.push(`RSI ${R.toFixed(0)}: nötr`);
-  if(M.h>0&&M.hp<=0){s+=1.5;rs.push('MACD yukarı kesti (alım sinyali)')}
-  else if(M.h<0&&M.hp>=0){s-=1.5;rs.push('MACD aşağı kesti (satış sinyali)')}
-  else if(M.h>0){s+=.6;rs.push('MACD histogramı pozitif')}else{s-=.6;rs.push('MACD histogramı negatif')}
-  if(B.pb<.1){s+=1.2;rs.push('Fiyat Bollinger alt bandında')}else if(B.pb>.9){s-=1.2;rs.push('Fiyat Bollinger üst bandında')}
-  if(K<20){s+=.8;rs.push(`Stokastik ${K.toFixed(0)}: aşırı satım`)}else if(K>80){s-=.8;rs.push(`Stokastik ${K.toFixed(0)}: aşırı alım`)}
-  s+=p>s20?.7:-.7;rs.push(p>s20?'Fiyat 20 günlük ortalamanın üzerinde':'Fiyat 20 günlük ortalamanın altında');
-  if(X&&X.adx>25){const up=X.pdi>X.mdi;s+=up?.9:-.9;rs.push(`ADX ${X.adx.toFixed(0)}: güçlü ${up?'yükseliş':'düşüş'} trendi`)}
-  else if(X)rs.push(`ADX ${X.adx.toFixed(0)}: trend zayıf, yatay seyir`);
-  if(vr!=null&&vr>1.5){const up=c[c.length-1]>=c[c.length-2];s+=up?.7:-.7;rs.push(`Hacim ortalamanın ${vr.toFixed(1)} katı, ${up?'alıcılar':'satıcılar'} baskın`)}
-  s+=Math.max(-.8,Math.min(.8,mom10*8));
-  s+=sent*1.5;if(Math.abs(sent)>.2)rs.push(sent>0?'Güncel haber akışı olumlu':'Güncel haber akışı olumsuz');
-  const short=Math.max(-100,Math.min(100,Math.round(s/9*100)));
-  // uzun vade
-  let g=0;const rl=[];
-  if(s50&&s200){if(s50>s200){g+=2;rl.push('SMA50 > SMA200: yükseliş trendi')}else{g-=2;rl.push('SMA50 < SMA200: düşüş trendi')}
-    g+=p>s200?1.5:-1.5;rl.push(p>s200?'Fiyat 200 günlük ortalamanın üzerinde':'Fiyat 200 günlük ortalamanın altında')}
-  else rl.push('200 günlük ortalama için yeterli veri yok');
-  g+=Math.max(-1.5,Math.min(1.5,mom90*5));rl.push(`Son ~90 gün getirisi ${pct(mom90*100)}`);
-  if(pos52>.85&&mom90>0){g+=.5;rl.push('52 haftalık zirveye yakın, momentum güçlü')}else if(pos52<.15){g-=.5;rl.push('52 haftalık dibe yakın, zayıf görünüm')}
-  if(rel!=null){g+=Math.max(-1,Math.min(1,rel*5));rl.push(`BIST 100'e göre son 60 günde ${rel>=0?'önde':'geride'} (${pct(rel*100)} puan)`)}
-  if(R>78){g-=1;rl.push('Aşırı ısınma: yeni alım için bekle')}
-  g+=sent;
-  const long=Math.max(-100,Math.min(100,Math.round(g/7.5*100)));
-  return{p,R,M,B,s20,s50,s200,at,K,X,vr,sup,res,sup60,res60,hi52,lo52,pos52,mom10,mom30,mom90,rel,short,long,rs,rl}
+  const hi52=Math.max(...h),lo52=Math.min(...l),pos52=hi52===lo52?.5:(p-lo52)/(hi52-lo52);
+  const pdh=Math.max(...h.slice(-21,-1)),pdl=Math.min(...l.slice(-21,-1));
+  const regime=X?(X.adx>=25?'trend':X.adx<18?'range':'normal'):'normal';
+  const pv=L>2?{P:(h[L-2]+l[L-2]+c[L-2])/3}:null;if(pv){const H1=h[L-2],L1=l[L-2];pv.R1=2*pv.P-L1;pv.S1=2*pv.P-H1;pv.R2=pv.P+(H1-L1);pv.S2=pv.P-(H1-L1)}
+  // ===== KISA VADE (3–15 işlem günü) =====
+  const S={trend:mk(),mom:mk(),mr:mk(),vol:mk(),rel:mk(),news:mk()};
+  {const T=S.trend;
+   T.s+=p>s20?.2:-.2;T.n.push(p>s20?'Fiyat 20 günlük ortalamanın üzerinde':'Fiyat 20 günlük ortalamanın altında');
+   if(s50){T.s+=s20>s50?.2:-.2;T.n.push(s20>s50?'SMA20 > SMA50 (kısa trend yukarı)':'SMA20 < SMA50 (kısa trend aşağı)')}
+   if(ST){T.s+=ST.dir*.3;T.n.push(`Supertrend ${ST.dir>0?'alış':'satış'} modunda (${ST.age} gündür)`)}
+   if(IC){T.s+=IC.pos*.2;T.n.push(IC.pos>0?'Fiyat Ichimoku bulutunun üzerinde':IC.pos<0?'Fiyat Ichimoku bulutunun altında':'Fiyat Ichimoku bulutunun içinde (kararsız)')}
+   if(p>pdh){T.s+=.3;T.n.push('20 günlük zirve yukarı kırıldı (kırılım)')}else if(p<pdl){T.s-=.3;T.n.push('20 günlük dip aşağı kırıldı (kırılım)')}
+   if(X)T.n.push(X.adx>=25?`ADX ${X.adx.toFixed(0)}: güçlü trend, ${X.pdi>X.mdi?'alıcılar':'satıcılar'} hâkim`:X.adx<18?`ADX ${X.adx.toFixed(0)}: trend yok, yatay piyasa`:`ADX ${X.adx.toFixed(0)}: orta güçte trend`);
+   T.s=clamp(T.s);
+   const Mo=S.mom;Mo.s+=M.h>0?.3:-.3;
+   if(M.h>0&&M.hp<=0){Mo.s+=.3;Mo.n.push('MACD yukarı kesti (taze alım sinyali)')}else if(M.h<0&&M.hp>=0){Mo.s-=.3;Mo.n.push('MACD aşağı kesti (taze satış sinyali)')}else Mo.n.push(`MACD histogramı ${M.h>0?'pozitif':'negatif'}`);
+   if(R>=55&&R<70)Mo.s+=.2;else if(R<=45&&R>30)Mo.s-=.2;
+   Mo.n.push(`RSI ${R.toFixed(0)}`);Mo.s+=clamp(mom10*6,-.25,.25);Mo.n.push(`Son 10 gün getirisi ${pct(mom10*100)}`);Mo.s=clamp(Mo.s);
+   const Mr=S.mr;
+   if(R<30){Mr.s+=.6;Mr.n.push(`RSI ${R.toFixed(0)}: aşırı satım`)}else if(R<38){Mr.s+=.3;Mr.n.push(`RSI ${R.toFixed(0)}: satım bölgesine yakın`)}else if(R>70){Mr.s-=.6;Mr.n.push(`RSI ${R.toFixed(0)}: aşırı alım`)}else if(R>62){Mr.s-=.3;Mr.n.push(`RSI ${R.toFixed(0)}: ısınmış`)}
+   if(K<20){Mr.s+=.3;Mr.n.push(`Stokastik ${K.toFixed(0)}: aşırı satım`)}else if(K>80){Mr.s-=.3;Mr.n.push(`Stokastik ${K.toFixed(0)}: aşırı alım`)}
+   if(B.pb<.05){Mr.s+=.3;Mr.n.push('Fiyat Bollinger alt bandının dışında/altında')}else if(B.pb>.95){Mr.s-=.3;Mr.n.push('Fiyat Bollinger üst bandının dışında/üstünde')}
+   if(dv){Mr.s+=dv*.4;Mr.n.push(dv>0?'Pozitif RSI uyumsuzluğu: fiyat yeni dip yaptı ama RSI yapmadı (dönüş işareti)':'Negatif RSI uyumsuzluğu: fiyat yeni zirve yaptı ama RSI yapmadı (zayıflama)')}
+   if(cd){Mr.s+=cd.d*.3;Mr.n.push(cd.n)}
+   if(p-sup<.5*at){Mr.s+=.2;Mr.n.push('Fiyat 20 günlük desteğe çok yakın')}if(res-p<.5*at){Mr.s-=.2;Mr.n.push('Fiyat 20 günlük dirence çok yakın')}
+   Mr.s=clamp(Mr.s);
+   const Vo=S.vol;if(hasVol){const dir=Math.sign(c[L-1]-c[L-6]);if(vr>1.3){Vo.s+=dir*.5;Vo.n.push(`Hacim ortalamanın ${vr.toFixed(1)} katı: hareket ${dir>0?'alım':'satış'} yönünde teyit görüyor`)}else Vo.n.push(`Hacim normal (${vr.toFixed(1)}x)`);
+     if(ob20!=null){Vo.s+=ob20*.5;Vo.n.push(`OBV (para akışı) ${ob20>0?'yukarı':'aşağı'} eğilimli`)}Vo.s=clamp(Vo.s)}else{Vo.av=false;Vo.n.push('Bu varlıkta hacim verisi yok')}
+   const Re=S.rel;if(rel!=null||mkt!=null){if(rel!=null){Re.s+=clamp(rel*6)*.6;Re.n.push(`BIST 100'e göre son 60 günde ${pct(rel*100)} puan ${rel>=0?'önde':'geride'}`)}
+     if(mkt!=null){Re.s+=clamp(mkt)*.4;Re.n.push(`Genel piyasa (BIST 100) ${mkt>.15?'olumlu':mkt<-.15?'olumsuz':'nötr'}`)}Re.s=clamp(Re.s)}else{Re.av=false;Re.n.push('Bu varlık için endekse göre kıyas yok')}
+   const Nw=S.news;if(hasNews){Nw.s=clamp(sent*1.2);Nw.n.push(`Güncel haber akışı ${sent>.15?'olumlu':sent<-.15?'olumsuz':'nötr'} (${sent.toFixed(2)})`)}else{Nw.av=false;Nw.n.push('Güncel haber bulunamadı')}}
+  const sh=combine(S,WS.short[regime]);
+  // ===== UZUN VADE (3–12 ay, haftalık) =====
+  const wc=W.c,wL=wc.length,wS10=sma(wc,10),wS30=sma(wc,30),wR=rsiSeries(wc)[wL-1],wM=wL>=30?macd(wc):null,ext=s200?p/s200-1:null;
+  const G={trend:mk(),mom:mk(),mr:mk(),vol:mk(),rel:mk(),news:mk()};
+  {const T=G.trend;
+   if(s200){T.s+=p>s200?.3:-.3;T.n.push(p>s200?'Fiyat 200 günlük ortalamanın üzerinde':'Fiyat 200 günlük ortalamanın altında')}
+   if(s50&&s200){T.s+=s50>s200?.2:-.2;T.n.push(s50>s200?'SMA50 > SMA200 (golden cross bölgesi)':'SMA50 < SMA200 (death cross bölgesi)')}
+   if(wS10&&wS30){T.s+=wS10>wS30?.3:-.3;T.n.push(`Haftalık trend ${wS10>wS30?'yukarı':'aşağı'} (10 hf. ort. ${wS10>wS30?'>':'<'} 30 hf. ort.)`);T.s+=p>wS30?.2:-.2}
+   if(wM){T.s+=wM.h>0?.2:-.2;T.n.push(`Haftalık MACD ${wM.h>0?'pozitif':'negatif'}`)}
+   T.s=clamp(T.s);
+   const Mo=G.mom;Mo.s+=clamp(mom90*3,-.5,.5);Mo.n.push(`Son ~90 gün getirisi ${pct(mom90*100)}`);
+   if(pos52>.7&&mom90>0){Mo.s+=.25;Mo.n.push(`52 haftalık aralığın %${Math.round(pos52*100)}'inde, zirveye yakın ve güçlü`)}else if(pos52<.2){Mo.s-=.25;Mo.n.push(`52 haftalık aralığın %${Math.round(pos52*100)}'inde, dibe yakın ve zayıf`)}else Mo.n.push(`52 haftalık aralığın %${Math.round(pos52*100)}'inde`);
+   if(wR!=null){if(wR>=50&&wR<=70)Mo.s+=.25;else if(wR<40)Mo.s-=.25;Mo.n.push(`Haftalık RSI ${wR.toFixed(0)}`)}Mo.s=clamp(Mo.s);
+   const Mr=G.mr;
+   if(ext!=null){if(ext>.4){Mr.s-=.4;Mr.n.push(`Fiyat 200 günlük ortalamanın %${Math.round(ext*100)} üzerinde: aşırı uzamış`)}else if(ext<-.3){Mr.s+=.3;Mr.n.push(`Fiyat 200 günlük ortalamanın %${Math.round(-ext*100)} altında: aşırı ucuzlamış olabilir`)}}
+   if(wR!=null){if(wR<30){Mr.s+=.4;Mr.n.push('Haftalık RSI aşırı satımda')}else if(wR>80){Mr.s-=.3;Mr.n.push('Haftalık RSI aşırı alımda')}}
+   if(!Mr.n.length)Mr.n.push('Aşırı bir sapma yok');Mr.s=clamp(Mr.s);
+   const Vo=G.vol;if(hasVol&&ob60!=null){Vo.s=clamp(ob60*.8);Vo.n.push(`60 günlük para akışı (OBV) ${ob60>0?'pozitif':'negatif'}`)}else{Vo.av=false;Vo.n.push('Hacim verisi yok')}
+   const Re=G.rel;if(rel!=null||mkt!=null){if(rel!=null){Re.s+=clamp(rel*6)*.6;Re.n.push(`BIST 100'e göre ${pct(rel*100)} puan ${rel>=0?'önde':'geride'} (60 gün)`)}if(mkt!=null){Re.s+=clamp(mkt)*.4;Re.n.push(`Genel piyasa ${mkt>.15?'olumlu':mkt<-.15?'olumsuz':'nötr'}`)}Re.s=clamp(Re.s)}else{Re.av=false;Re.n.push('Kıyas yok')}
+   const Nw=G.news;if(hasNews){Nw.s=clamp(sent*.6);Nw.n.push(`Haber akışı ${sent>.15?'olumlu':sent<-.15?'olumsuz':'nötr'} (uzun vadede etkisi düşük)`)}else{Nw.av=false;Nw.n.push('Haber yok')}}
+  const lg=combine(G,WS.long);
+  const flat=cats=>Object.keys(cats).flatMap(k=>cats[k].n.map(x=>`${CATN[k]}: ${x}`));
+  return{p,R,M,B,s20,s50,s200,at,K,X,ST,IC,vr,sup,res,sup60,res60,hi52,lo52,pos52,mom10,mom30,mom90,rel,mkt,regime,pv,dv,cd,wR,wS10,wS30,ext,
+    short:sh.score,shortLb:sh.lb,shortConf:sh.lvl,shortAg:`${sh.ag}/${sh.n}`,shortCats:S,
+    long:lg.score,longLb:lg.lb,longConf:lg.lvl,longAg:`${lg.ag}/${lg.n}`,longCats:G,rs:flat(S),rl:flat(G)}
 }
-const slice=(d,t)=>({c:d.c.slice(0,t),h:d.h.slice(0,t),l:d.l.slice(0,t),v:d.v.slice(0,t)});
-const dataOf=a=>({c:a.closes,h:a.high,l:a.low,v:a.vol});
+const slice=(d,t)=>({c:d.c.slice(0,t),h:d.h.slice(0,t),l:d.l.slice(0,t),o:d.o.slice(0,t),v:d.v.slice(0,t),t:d.t.slice(0,t)});
+const dataOf=a=>({c:a.closes,h:a.high,l:a.low,o:a.open,v:a.vol,t:a.times});
+const COST=0.0015; // işlem başına %0,15 (komisyon + kayma)
 function backtest(a){
-  const d=dataOf(a),c=d.c,start=Math.max(MIN,Math.min(200,c.length-60));let pos=0,entry=0,eq=1,peak=1,dd=0,tr=0,win=0;
-  for(let t=start;t<c.length;t++){
-    const sc=analyze(slice(d,t+1)).short,r=c[t]/c[t-1];
-    if(pos)eq*=r;
-    if(!pos&&sc>=25){pos=1;entry=eq}else if(pos&&sc<=0){pos=0;tr++;if(eq>entry)win++}
+  const d=dataOf(a),c=d.c,n=c.length,start=Math.max(100,n-170);
+  let pos=0,entry=1,hiC=0,eq=1,peak=1,dd=0,tr=0,win=0,gp=0,gl=0,stop=0;
+  for(let t=start;t<n;t++){
+    const r=c[t]/c[t-1];if(pos)eq*=r;
+    const an=analyze(slice(d,t+1));
+    if(pos){hiC=Math.max(hiC,c[t]);if(c[t]<hiC-2.5*an.at||an.short<=0){pos=0;eq*=1-COST;tr++;const tret=eq/entry-1;tret>0?(win++,gp+=tret):(gl+=-tret)}}
+    else if(an.shortLb.includes('AL')){pos=1;eq*=1-COST;entry=eq;hiC=c[t]}
     peak=Math.max(peak,eq);dd=Math.max(dd,1-eq/peak)
   }
-  if(pos){tr++;if(eq>entry)win++}
-  return{ret:(eq-1)*100,bh:(c[c.length-1]/c[start-1]-1)*100,tr,wr:tr?win/tr*100:0,dd:dd*100,days:c.length-start}
+  if(pos){tr++;const tret=eq/entry-1;tret>0?(win++,gp+=tret):(gl+=-tret)}
+  return{ret:(eq-1)*100,bh:(c[n-1]/c[start-1]-1)*100,tr,wr:tr?win/tr*100:0,dd:dd*100,pf:gl?gp/gl:(gp?9.99:0),days:n-start,ts:d.t[n-1]}
 }
 
 // ---------- durum ----------
 let VIEW='sig',H='short',CAT='all',FILT='all',OPEN=null;const BT={};
 function refresh(){
   const ref=ASSETS.find(a=>a.sym==='XU100'),rr=ref&&ref.closes?ret(ref.closes,60):null;
+  let mkt=null;
+  if(ref&&ref.closes&&ref.closes.length>=MIN){ref.an=analyze(dataOf(ref),ref.sent,ref.news.length>0,null,null);mkt=(ref.an.short+ref.an.long)/200}
   ASSETS.forEach(a=>{
     if(a.closes&&a.closes.length>=MIN){
-      const r60=ret(a.closes,60),rel=(a.cat==='bist'&&a.sym!=='XU100'&&rr!=null&&r60!=null)?r60-rr:null;
-      a.an=analyze(dataOf(a),a.sent,rel);a.sc=a.an[H];a.lb=lab(a.sc);const pv=a.closes[a.closes.length-2];a.chg=(a.an.p/pv-1)*100}
+      if(a!==ref){const stock=a.cat==='bist',r60=ret(a.closes,60),rel=(stock&&rr!=null&&r60!=null)?r60-rr:null;
+        a.an=analyze(dataOf(a),a.sent,a.news.length>0,rel,stock?mkt:null)}
+      a.sc=a.an[H];a.lb=a.an[H+'Lb'];const pv=a.closes[a.closes.length-2];a.chg=(a.an.p/pv-1)*100}
     else{a.an=null;a.sc=0;a.lb='—'}
     a.fav=favs.has(a.sym)})}
 function setStatus(){
@@ -293,7 +368,7 @@ function row(a){
   if(!a.an)return `<div class="card" data-s="${a.sym}"><div class="l"><div class="sym">${a.sym} <span class="badge b-na">${a.status==='err'?'veri yok':'yükleniyor'}</span></div><div class="sub">${esc(a.name)}</div></div></div>`;
   const col=a.sc>=0?'var(--up)':'var(--dn)',u=a.cat==='bist'&&a.sym==='XU100'?'':unit(a);
   return `<div class="card" data-s="${a.sym}"><div class="l"><div class="sym">${a.sym} <span class="badge ${cls(a.lb)}">${a.lb}</span></div>
-    <div class="sub">${esc(a.name)}</div><div class="bar"><i style="width:${Math.abs(a.sc)}%;background:${col}"></i></div></div>
+    <div class="sub">${esc(a.name)} · güven: ${a.an[H+'Conf']}</div><div class="bar"><i style="width:${Math.abs(a.sc)}%;background:${col}"></i></div></div>
     <div class="r"><div class="sym">${u}${fmt(a.an.p)}</div><div class="${a.chg>=0?'up':'dn'}" style="font-size:13px">${pct(a.chg)}</div></div></div>`}
 function addBox(q){
   const s=q.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');if(!s||s.length>8||!WORKER())return q?`<div class="empty">“${esc(q)}” bulunamadı.${WORKER()?'':' Yeni hisse eklemek için önce Ayarlar’dan Worker adresini gir.'}</div>`:'';
@@ -327,26 +402,37 @@ function render(){
     h+=`<h3>Hisse ve varlık haberleri</h3>`+(L.length?L.slice(0,60).map(n=>newsItem(n,n.a.sym)).join(''):`<div class="empty">${WORKER()?'Haber yok veya yükleniyor. Worker kodunu güncellediğinden emin ol.':'Haberler için Ayarlar’dan Worker adresini gir.'}</div>`);
   }else if(VIEW==='fav'){
     const L=list().filter(a=>a.fav);h=L.length?`<h3>Favorilerim</h3>`+L.map(row).join(''):'<div class="empty">Henüz favori yok. Bir varlığı açıp ★ ile ekleyin.</div>';
-  }else info();
+  }else{info();runBT()}
   if(VIEW!=='info')m.innerHTML=h;
 }
+let btRun=false;
+async function runBT(){
+  if(btRun)return;btRun=true;
+  const L=ASSETS.filter(a=>a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100');
+  for(const a of L){const b=BT[a.sym];if(!b||b.ts!==a.times[a.times.length-1]){BT[a.sym]=backtest(a);if(VIEW==='info')info();await new Promise(r=>setTimeout(r,0))}}
+  btRun=false;if(VIEW==='info')info();
+}
 function info(){
-  const rows=ASSETS.filter(a=>a.closes&&a.closes.length>=MIN+60&&a.sym!=='XU100').map(a=>(BT[a.sym]=BT[a.sym]||backtest(a)));
+  const L=ASSETS.filter(a=>a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100'),rows=L.map(a=>BT[a.sym]).filter(Boolean);
   const avg=k=>rows.length?rows.reduce((s,x)=>s+x[k],0)/rows.length:0;
   $('#main').innerHTML=`<h3>Nasıl çalışır?</h3><div class="box"><ul>
-  <li><b>Kısa vade:</b> RSI, MACD, Bollinger, Stokastik, ADX (trend gücü), hacim, 20 günlük ortalama, 10 günlük momentum.</li>
-  <li><b>Uzun vade:</b> SMA50/SMA200 trendi, 90 günlük getiri, 52 hafta aralığı, BIST 100'e göre göreceli güç.</li>
-  <li><b>Haber:</b> Google Haberler'den son 3 günün Türkçe başlıkları. Başlıklar kelime sözlüğüyle puanlanır, yeni haber daha ağır basar. Basit yöntemdir, hata yapabilir.</li>
-  <li><b>Skor:</b> −100…+100. ≥25 AL, ≥60 GÜÇLÜ AL, ≤−25 SAT, ≤−60 GÜÇLÜ SAT, arası TUT.</li>
-  <li><b>Risk planı:</b> zarar kes = 2×ATR, hedef = 3×ATR. Destek/direnç son 20 gün dip/zirve.</li></ul></div>
-  <h3>Gerçek veriyle geçmiş test (${rows.length} varlık)</h3><div class="box">${rows.length?`<table>
+  <li><b>Altı kategori:</b> Trend, momentum, aşırılık/dönüş, hacim, piyasa ve göreceli güç, haber. Her biri −1…+1 puan alır, ağırlıklı ortalaması skoru verir.</li>
+  <li><b>Rejim:</b> ADX ile piyasa güçlü trendde mi yatayda mı bakılır. Güçlü trendde trend ve momentum, yatayda aşırılık/dönüş göstergeleri ağır basar.</li>
+  <li><b>Kısa vade (3–15 işlem günü):</b> günlük SMA20/50, Supertrend, Ichimoku, 20 günlük kırılım, MACD, RSI, Stokastik, Bollinger, RSI uyumsuzluğu, mum formasyonları, hacim/OBV.</li>
+  <li><b>Uzun vade (3–12 ay):</b> haftalık trend ve MACD, SMA50/200, 90 günlük getiri, 52 hafta aralığı, 200 günlük ortalamadan sapma.</li>
+  <li><b>Güven seviyesi:</b> kategorilerin ne kadarı aynı yönü gösteriyor. Kategoriler çelişiyorsa (Düşük güven) uygulama AL/SAT vermez, TUT der.</li>
+  <li><b>Haber:</b> Google Haberler Türkçe başlıkları, kelime sözlüğüyle puanlanır, yeni haber daha ağır basar. Basit yöntemdir, hata yapabilir.</li>
+  <li><b>Skor:</b> ≥22 AL, ≥50 GÜÇLÜ AL (yüksek güven şartıyla), ≤−22 SAT, ≤−50 GÜÇLÜ SAT.</li>
+  <li><b>Risk:</b> zarar kes 2×ATR, hedefler 2×ATR ve 4×ATR. Miktar, portföyün %1’ini riske atacak şekilde hesaplanır (Ayarlar’dan değiştir).</li></ul></div>
+  <h3>Geçmiş test · komisyonlu (${rows.length}/${L.length} varlık)</h3><div class="box">${rows.length?`<table>
   <tr><td>Strateji ort. getiri</td><td class="${avg('ret')>=0?'up':'dn'}">${pct(avg('ret'))}</td></tr>
   <tr><td>Al-tut ort. getiri</td><td>${pct(avg('bh'))}</td></tr>
   <tr><td>Ort. işlem sayısı</td><td>${avg('tr').toFixed(1)}</td></tr>
   <tr><td>Ort. isabet oranı</td><td>${avg('wr').toFixed(0)}%</td></tr>
+  <tr><td>Ort. kâr faktörü</td><td>${avg('pf').toFixed(2)}</td></tr>
   <tr><td>Ort. maks. düşüş</td><td>${avg('dd').toFixed(1)}%</td></tr></table>
-  <div class="sub" style="white-space:normal;margin-top:6px">Test komisyon ve kaymayı içermez, gerçek sonuç daha düşük olur. Geçmişteki başarı geleceği garanti etmez. Strateji al-tutu geçmiyorsa sinyallere güvenme.</div>`:'<div class="sub">Veri yüklenince görünür.</div>'}</div>
-  <div class="warn"><b>Uyarı:</b> Hiçbir sinyal kâr garantisi vermez. Bu uygulama yatırım tavsiyesi değildir. Veriler ücretsiz kaynaklardan gelir, gecikmeli veya hatalı olabilir. Önce sanal işlemle dene, kaybetmeyi göze alamayacağın parayla işlem yapma.</div>`}
+  <div class="sub" style="white-space:normal;margin-top:6px">Son ~170 işlem günü, işlem başına %0,15 maliyet ve 2,5×ATR takip eden stop dahil. Sinyal ertesi günün getirisine uygulanır (ileriye bakma yok). Geçmiş başarı geleceği garanti etmez. Strateji al-tutu geçmiyorsa sinyallere temkinli yaklaş.</div>`:'<div class="sub">Hesaplanıyor…</div>'}</div>
+  <div class="warn"><b>Uyarı:</b> Hiçbir analiz kâr garantisi vermez, profesyoneller de sık sık yanılır. Bu uygulama yatırım tavsiyesi değildir. Veriler ücretsiz kaynaklardan gelir, gecikmeli veya hatalı olabilir. Önce sanal işlemle dene, kaybetmeyi göze alamayacağın parayla işlem yapma.</div>`}
 function chart(a){
   const c=a.closes.slice(-90),W=360,Hh=170,mn=Math.min(...c),mx=Math.max(...c),X=i=>i/(c.length-1)*W,Y2=v=>Hh-8-(v-mn)/(mx-mn||1)*(Hh-16);
   const ma=n=>a.closes.map((_,i)=>i>=n-1?sum(a.closes,i-n+1,i+1)/n:null).slice(-90);
@@ -354,47 +440,68 @@ function chart(a){
   const up=c[c.length-1]>=c[0];
   return `<svg viewBox="0 0 ${W} ${Hh}" preserveAspectRatio="none"><path d="${path(ma(50))}" fill="none" stroke="#e0b341" stroke-width="1.2" opacity=".8"/><path d="${path(ma(20))}" fill="none" stroke="#4f8cff" stroke-width="1.2" opacity=".9"/><path d="${path(c)}" fill="none" stroke="${up?'#22c58b':'#f0526b'}" stroke-width="2"/></svg>
   <div class="sub">Son 90 gün · <span style="color:#4f8cff">SMA20</span> · <span style="color:#e0b341">SMA50</span></div>`}
-function summary(a,sc,u){
-  const an=a.an,P=[];
-  if(an.s50&&an.s200)P.push(an.p>an.s200&&an.s50>an.s200?'Genel trend yukarı yönlü: fiyat 200 günlük ortalamanın üzerinde ve SMA50, SMA200’ün üstünde.':an.p<an.s200&&an.s50<an.s200?'Genel trend aşağı yönlü: fiyat 200 günlük ortalamanın altında ve SMA50, SMA200’ün altında.':'Trend karışık: kısa ve uzun ortalamalar çelişiyor.');
-  if(an.X)P.push(an.X.adx>25?`Trend güçlü (ADX ${an.X.adx.toFixed(0)}), ${an.X.pdi>an.X.mdi?'alıcılar':'satıcılar'} hâkim.`:`Trend zayıf (ADX ${an.X.adx.toFixed(0)}), fiyat yatay seyrediyor olabilir.`);
-  P.push(`Momentum: RSI ${an.R.toFixed(0)}, stokastik ${an.K.toFixed(0)}, MACD ${an.M.h>0?'pozitif':'negatif'}.`);
-  if(an.vr!=null)P.push(`Son 5 günün hacmi 20 günlük ortalamanın ${an.vr.toFixed(1)} katı.`);
-  P.push(`Fiyat 52 haftalık aralığın %${Math.round(an.pos52*100)} seviyesinde (dip ${u}${fmt(an.lo52)}, zirve ${u}${fmt(an.hi52)}).`);
+function summary(a,hz,u){
+  const an=a.an,P=[],lb=an[hz+'Lb'],sc=an[hz],cf=an[hz+'Conf'];
+  const rg={trend:'güçlü trend rejimi',range:'yatay (trendsiz) rejim',normal:'orta güçte trend rejimi'}[an.regime];
+  if(hz==='short'){
+    P.push(`Piyasa şu an ${rg} içinde${an.X?` (ADX ${an.X.adx.toFixed(0)})`:''}; ${an.regime==='trend'?'bu yüzden trend ve momentum göstergeleri öne alındı.':an.regime==='range'?'bu yüzden aşırı alım/satım ve dönüş göstergeleri öne alındı.':'göstergeler dengeli ağırlıkla değerlendirildi.'}`);
+    P.push(`Günlük grafikte ${an.p>an.s20?'fiyat 20 günlük ortalamanın üzerinde':'fiyat 20 günlük ortalamanın altında'}${an.ST?`, Supertrend ${an.ST.dir>0?'alış':'satış'} modunda`:''}${an.IC?`, Ichimoku bulutunun ${an.IC.pos>0?'üzerinde':an.IC.pos<0?'altında':'içinde'}`:''}.`);
+    P.push(`Momentum: RSI ${an.R.toFixed(0)}, stokastik ${an.K.toFixed(0)}, MACD ${an.M.h>0?'pozitif':'negatif'}.`);
+    if(an.dv)P.push(an.dv>0?'RSI’da pozitif uyumsuzluk var: satış baskısı zayıflıyor olabilir.':'RSI’da negatif uyumsuzluk var: yükseliş yoruluyor olabilir.');
+    if(an.cd)P.push(`Son mum: ${an.cd.n}.`);
+    if(an.vr!=null)P.push(`Hacim 20 günlük ortalamanın ${an.vr.toFixed(1)} katı.`);
+  }else{
+    P.push(`Uzun vadede haftalık trend ${an.wS10&&an.wS30?(an.wS10>an.wS30?'yukarı':'aşağı'):'belirsiz'}, fiyat 200 günlük ortalamanın ${an.s200?(an.p>an.s200?'üzerinde':'altında'):'–'}.`);
+    P.push(`Son ~90 gün getirisi ${pct(an.mom90*100)}; fiyat 52 haftalık aralığın %${Math.round(an.pos52*100)} seviyesinde (dip ${u}${fmt(an.lo52)}, zirve ${u}${fmt(an.hi52)}).`);
+    if(an.ext!=null&&Math.abs(an.ext)>.3)P.push(`Fiyat 200 günlük ortalamadan %${Math.round(Math.abs(an.ext)*100)} ${an.ext>0?'yukarıda (aşırı uzamış olabilir)':'aşağıda (aşırı ucuzlamış olabilir)'}.`);
+  }
   if(an.rel!=null)P.push(`BIST 100’e göre son 60 günde ${pct(an.rel*100)} puan ${an.rel>=0?'önde':'geride'}.`);
   P.push(a.news.length?`Güncel haberler ${moodTxt(a.sent).toLowerCase()} (${a.news.length} haber).`:'Güncel haber bulunamadı.');
-  const lb=lab(sc);P.push(`<b>Sonuç: ${lb}.</b> ${sc>=25?`Fiyat ${u}${fmt(an.res)} direncini kırarsa yükseliş güçlenir, ${u}${fmt(an.sup)} desteğinin altı sinyali bozar.`:sc<=-25?`Fiyat ${u}${fmt(an.sup)} desteğinin altında kalırsa düşüş sürebilir, ${u}${fmt(an.res)} üzeri kapanış sinyali bozar.`:`Net bir yön yok. ${u}${fmt(an.sup)} destek ve ${u}${fmt(an.res)} direnç arasında hareket bekleniyor, kırılımı bekle.`}`);
+  const lvlTxt={Yüksek:'kategorilerin çoğu aynı yönü gösteriyor',Orta:'kategoriler kısmen uyumlu',Düşük:'kategoriler çelişiyor, bu yüzden net sinyal verilmedi'}[cf];
+  P.push(`<b>Sonuç: ${lb} (güven: ${cf}).</b> ${lvlTxt[0].toUpperCase()+lvlTxt.slice(1)}. ${sc>=22?`${u}${fmt(an.res)} direnci aşılırsa yükseliş güçlenir; ${u}${fmt(an.sup)} desteğinin altında kapanış senaryoyu bozar.`:sc<=-22?`${u}${fmt(an.sup)} desteğinin altında kalınırsa düşüş sürebilir; ${u}${fmt(an.res)} üzerinde kapanış senaryoyu bozar.`:`Fiyat ${u}${fmt(an.sup)} destek ile ${u}${fmt(an.res)} direnç arasında; kırılım yönünü bekle.`}`);
   return P.join(' ');
 }
+function scorecard(cats){
+  return Object.keys(cats).map(k=>{const c=cats[k];if(c.av===false)return `<div style="margin:10px 0 2px"><b>${CATN[k]}</b> <span class="sub">· veri yok</span></div>`;
+    const v=Math.round(c.s*100),col=v>=0?'var(--up)':'var(--dn)';
+    return `<div style="margin:12px 0 2px;display:flex;justify-content:space-between"><b>${CATN[k]}</b><span style="color:${col};font-weight:700">${v>0?'+':''}${v}</span></div>
+    <div class="bar" style="position:relative"><i style="position:absolute;${v>=0?'left:50%':'right:50%'};width:${Math.abs(v)/2}%;background:${col}"></i></div>
+    <ul>${c.n.map(x=>`<li>${x}</li>`).join('')}</ul>`}).join('')}
 function detail(sym){
   const a=ASSETS.find(x=>x.sym===sym);if(!a)return;OPEN=sym;
   const head=`<div style="display:flex;justify-content:space-between;align-items:center"><button class="x" id="close">← Geri</button><button class="star" id="fav">${a.fav?'★':'☆'}</button></div><h2 style="margin:10px 0 0">${a.sym} <small style="color:var(--mut);font-weight:400">${esc(a.name)}</small></h2>`;
   let body='';
   if(!a.an)body=`<div class="empty">${a.status==='err'?'Veri alınamadı: '+esc(a.err||'bilinmiyor'):'Veri yükleniyor…'}</div>`;
   else{
-    const an=a.an,b=BT[sym]=BT[sym]||(a.closes.length>=MIN+60?backtest(a):null),sh=lab(an.short),lo=lab(an.long),sc=H==='short'?an.short:an.long;
-    const lng=sc>=0,stop=lng?an.p-2*an.at:an.p+2*an.at,tgt=lng?an.p+3*an.at:an.p-3*an.at,cu=a.sym==='XU100'?'':unit(a);
+    const an=a.an,b=BT[sym]=(BT[sym]&&BT[sym].ts===a.times[a.times.length-1])?BT[sym]:(a.closes.length>=MIN+110?backtest(a):null);
+    const sc=an[H],lb=an[H+'Lb'],cf=an[H+'Conf'],cu=a.sym==='XU100'?'':unit(a),dir=sc>=22?1:sc<=-22?-1:0,d0=dir||1;
+    const stop=an.p-d0*2*an.at,t1=an.p+d0*2*an.at,t2=an.p+d0*4*an.at;
+    const port=+store.get('sx-port',100000)||100000,rk=+store.get('sx-risk',1)||1,riskTL=port*rk/100,per=Math.abs(an.p-stop);
+    let sizeRows='';
+    if(dir&&(a.cat==='bist'||a.sym==='GRAM')&&per>0){const q=Math.max(0,Math.min(Math.floor(riskTL/per),Math.floor(port/an.p)));
+      sizeRows=`<tr><td>Önerilen miktar (${fmt(port,0)}₺ portföy, %${rk} risk)</td><td>${q} ${a.sym==='GRAM'?'gram':'adet'}</td></tr><tr><td>Pozisyon değeri</td><td>${fmt(q*an.p,0)}₺</td></tr><tr><td>Zarar kes olursa kayıp</td><td class="dn">~${fmt(q*per,0)}₺</td></tr>`}
+    const lvls=`<tr><td>Destek (20 / 60 gün)</td><td>${cu}${fmt(an.sup)} / ${fmt(an.sup60)}</td></tr><tr><td>Direnç (20 / 60 gün)</td><td>${cu}${fmt(an.res)} / ${fmt(an.res60)}</td></tr>`+(an.pv?`<tr><td>Pivot (S1 / P / R1)</td><td>${fmt(an.pv.S1)} / ${fmt(an.pv.P)} / ${fmt(an.pv.R1)}</td></tr>`:'');
     body=`<div><span class="big">${cu}${fmt(an.p)}</span> <span class="${a.chg>=0?'up':'dn'}">${pct(a.chg)}</span></div>
-    <div class="grid2" style="margin:12px 0"><div class="box"><div class="sub">Kısa vade</div><span class="badge ${cls(sh)}" style="font-size:15px">${sh}</span><div class="sub">Skor ${an.short}</div></div>
-    <div class="box"><div class="sub">Uzun vade</div><span class="badge ${cls(lo)}" style="font-size:15px">${lo}</span><div class="sub">Skor ${an.long}</div></div></div>
-    <h3>Genel değerlendirme (${H==='short'?'kısa':'uzun'} vade)</h3><div class="box" style="font-size:14px;line-height:1.5">${summary(a,sc,cu)}</div>
+    <div class="grid2" style="margin:12px 0"><div class="box"><div class="sub">Kısa vade · 3–15 gün</div><span class="badge ${cls(an.shortLb)}" style="font-size:15px">${an.shortLb}</span><div class="sub">Skor ${an.short} · Güven: ${an.shortConf}</div></div>
+    <div class="box"><div class="sub">Uzun vade · 3–12 ay</div><span class="badge ${cls(an.longLb)}" style="font-size:15px">${an.longLb}</span><div class="sub">Skor ${an.long} · Güven: ${an.longConf}</div></div></div>
+    <h3>Genel değerlendirme (${H==='short'?'kısa':'uzun'} vade)</h3><div class="box" style="font-size:14px;line-height:1.5">${summary(a,H,cu)}</div>
     <h3>Grafik</h3><div class="box">${chart(a)}</div>
-    <h3>İşlem planı (${sc>=25?'alış':sc<=-25?'satış':'net sinyal yok, örnek hesap'})</h3><div class="box"><table>
+    <h3>İşlem planı (${dir>0?'alış':dir<0?'satış':'net sinyal yok, örnek hesap'})</h3><div class="box"><table>
     <tr><td>Giriş</td><td>${cu}${fmt(an.p)}</td></tr><tr><td>Zarar kes (2×ATR)</td><td class="dn">${cu}${fmt(stop)}</td></tr>
-    <tr><td>Hedef (3×ATR)</td><td class="up">${cu}${fmt(tgt)}</td></tr><tr><td>Risk/Getiri</td><td>1 : 1,5</td></tr>
-    <tr><td>Destek (20 gün / 60 gün)</td><td>${cu}${fmt(an.sup)} / ${fmt(an.sup60)}</td></tr><tr><td>Direnç (20 gün / 60 gün)</td><td>${cu}${fmt(an.res)} / ${fmt(an.res60)}</td></tr></table>
-    <div class="sub" style="white-space:normal;margin-top:6px">Tek işlemde portföyün en fazla %1–2’sini riske at. Bu bir öneri değil, hesaplama örneğidir.</div></div>
-    <h3>Neden bu sinyal?</h3><div class="box"><ul>${(H==='short'?an.rs:an.rl).map(x=>`<li>${x}</li>`).join('')}</ul></div>
-    <h3>Göstergeler</h3><div class="box"><table><tr><td>RSI (14)</td><td>${an.R.toFixed(1)}</td></tr><tr><td>Stokastik (14)</td><td>${an.K.toFixed(0)}</td></tr><tr><td>MACD histogram</td><td>${an.M.h.toFixed(3)}</td></tr>
+    <tr><td>Hedef 1 (risk/getiri 1:1)</td><td class="up">${cu}${fmt(t1)}</td></tr><tr><td>Hedef 2 (risk/getiri 1:2)</td><td class="up">${cu}${fmt(t2)}</td></tr>${sizeRows}${lvls}</table>
+    <div class="sub" style="white-space:normal;margin-top:6px">${dir?'Hedef 1’e ulaşınca pozisyonun yarısını kapatıp stopu girişe çekmek yaygın bir yöntemdir. ':''}Bu bir öneri değil, hesaplama örneğidir.</div></div>
+    <h3>Skor kartı (${H==='short'?'kısa':'uzun'} vade)</h3><div class="box">${scorecard(an[H+'Cats'])}</div>
+    <h3>Göstergeler</h3><div class="box"><table><tr><td>Rejim</td><td>${{trend:'Güçlü trend',range:'Yatay',normal:'Orta'}[an.regime]}</td></tr><tr><td>RSI (14)</td><td>${an.R.toFixed(1)}</td></tr><tr><td>Stokastik (14)</td><td>${an.K.toFixed(0)}</td></tr><tr><td>MACD histogram</td><td>${an.M.h.toFixed(3)}</td></tr>
     <tr><td>ADX / +DI / −DI</td><td>${an.X?an.X.adx.toFixed(0)+' / '+an.X.pdi.toFixed(0)+' / '+an.X.mdi.toFixed(0):'–'}</td></tr>
-    <tr><td>Bollinger %B</td><td>${(an.B.pb*100).toFixed(0)}%</td></tr><tr><td>Hacim (5g / 20g)</td><td>${an.vr!=null?an.vr.toFixed(2)+'x':'–'}</td></tr>
+    <tr><td>Supertrend</td><td>${an.ST?(an.ST.dir>0?'Alış':'Satış')+' ('+fmt(an.ST.level)+')':'–'}</td></tr>
+    <tr><td>Hacim (5g / 20g)</td><td>${an.vr!=null?an.vr.toFixed(2)+'x':'–'}</td></tr>
     <tr><td>SMA 20 / 50 / 200</td><td>${fmt(an.s20)} / ${fmt(an.s50)} / ${fmt(an.s200)}</td></tr>
     <tr><td>Getiri 10g / 30g / 90g</td><td>${pct(an.mom10*100)} / ${an.mom30!=null?pct(an.mom30*100):'–'} / ${pct(an.mom90*100)}</td></tr>
-    <tr><td>52 hafta dip / zirve</td><td>${fmt(an.lo52)} / ${fmt(an.hi52)}</td></tr>
-    <tr><td>Haber duygusu</td><td class="${a.sent>.15?'up':a.sent<-.15?'dn':''}">${a.news.length?moodTxt(a.sent)+' ('+a.sent.toFixed(2)+')':'haber yok'}</td></tr></table></div>
+    <tr><td>52 hafta dip / zirve</td><td>${fmt(an.lo52)} / ${fmt(an.hi52)}</td></tr></table></div>
     <h3>Güncel haberler</h3>${a.news.length?a.news.map(n=>newsItem(n)).join(''):'<div class="sub">Haber yok'+(WORKER()?(a.newsErr?' ('+esc(a.newsErr)+'). Worker kodunu güncelle.':' veya yükleniyor.'):' (Worker adresi gerekli).')+'</div>'}
-    <h3>Bu varlıkta geçmiş test</h3><div class="box">${b?`<table><tr><td>Strateji getirisi</td><td class="${b.ret>=0?'up':'dn'}">${pct(b.ret)}</td></tr><tr><td>Al-tut getirisi</td><td>${pct(b.bh)}</td></tr>
-    <tr><td>İşlem / isabet</td><td>${b.tr} / ${b.wr.toFixed(0)}%</td></tr><tr><td>Maks. düşüş</td><td>${b.dd.toFixed(1)}%</td></tr><tr><td>Test süresi</td><td>${b.days} gün</td></tr></table>`:'<div class="sub">Test için yeterli veri yok.</div>'}</div>
+    <h3>Bu varlıkta geçmiş test (komisyonlu)</h3><div class="box">${b?`<table><tr><td>Strateji getirisi</td><td class="${b.ret>=0?'up':'dn'}">${pct(b.ret)}</td></tr><tr><td>Al-tut getirisi</td><td>${pct(b.bh)}</td></tr>
+    <tr><td>İşlem / isabet</td><td>${b.tr} / ${b.wr.toFixed(0)}%</td></tr><tr><td>Kâr faktörü</td><td>${b.pf.toFixed(2)}</td></tr><tr><td>Maks. düşüş</td><td>${b.dd.toFixed(1)}%</td></tr><tr><td>Test süresi</td><td>${b.days} gün</td></tr></table>
+    <div class="sub" style="white-space:normal;margin-top:6px">${b.tr<3?'İşlem sayısı az, bu sonuç güvenilir bir ölçü değil. ':''}${b.ret>b.bh&&b.pf>1.2&&b.tr>=3?'Bu varlıkta strateji geçmişte al-tutu geçmiş.':'Bu varlıkta strateji geçmişte al-tutu geçememiş veya kanıt yetersiz; sinyale temkinli yaklaş.'}</div>`:'<div class="sub">Test için yeterli veri yok.</div>'}</div>
     ${a.custom?'<button class="btn" id="rm" style="background:var(--dn)">Listeden kaldır</button>':''}`;
   }
   $('#sheet').innerHTML=head+body+'<div class="warn">Yatırım tavsiyesi değildir. Kâr garantisi yoktur.</div>';
@@ -407,11 +514,14 @@ function settings(){
   $('#sheet').innerHTML=`<button class="x" id="close">← Geri</button><h2>Ayarlar</h2>
   <div class="box"><b>Worker adresi</b><div class="sub" style="white-space:normal">Fiyat ve haber verisi için gerekli. Örnek: https://sinyalx.kullanici.workers.dev</div>
   <input class="f" id="wurl" placeholder="https://…workers.dev" value="${esc(WORKER())}" inputmode="url" autocapitalize="off">
+  <b>Portföy büyüklüğü (₺)</b><input class="f" id="port" inputmode="numeric" value="${esc(store.get('sx-port',100000))}">
+  <b>İşlem başına risk (%)</b><div class="sub" style="white-space:normal">Profesyoneller genelde %0,5–2 arası kullanır.</div><input class="f" id="risk" inputmode="decimal" value="${esc(store.get('sx-risk',1))}">
   <button class="btn" id="save">Kaydet ve yükle</button><button class="btn" id="test" style="background:var(--card2)">Bağlantıyı test et</button><div id="msg" class="sub" style="white-space:normal;margin-top:6px"></div></div>
-  <div class="warn">Adres yalnızca bu cihazda saklanır. Haberler için Worker kodunun güncel olması gerekir.</div>`;
+  <div class="warn">Bilgiler yalnızca bu cihazda saklanır. Haberler için Worker kodunun güncel olması gerekir.</div>`;
   $('#sheet').classList.add('open');OPEN='__settings';
   $('#close').onclick=()=>{OPEN=null;$('#sheet').classList.remove('open')};
-  $('#save').onclick=()=>{store.set('sx-worker',$('#wurl').value.trim());OPEN=null;$('#sheet').classList.remove('open');ASSETS.forEach(a=>{if(a.status==='err')a.status='loading'});loadAll().then(loadAllNews)};
+  $('#save').onclick=()=>{store.set('sx-worker',$('#wurl').value.trim());const pt=parseFloat($('#port').value.replace(',','.')),rk=parseFloat($('#risk').value.replace(',','.'));
+    if(pt>0)store.set('sx-port',pt);if(rk>0&&rk<=10)store.set('sx-risk',rk);OPEN=null;$('#sheet').classList.remove('open');ASSETS.forEach(a=>{if(a.status==='err')a.status='loading'});loadAll().then(loadAllNews)};
   $('#test').onclick=async()=>{const w=$('#wurl').value.trim().replace(/\/+$/,'');$('#msg').textContent='Test ediliyor…';let m='';
     try{const j=await fget(w+'/?u='+encodeURIComponent('https://query1.finance.yahoo.com/v8/finance/chart/THYAO.IS?range=5d&interval=1d'));m+=`<span class="up">Fiyat: çalışıyor.</span> THYAO ${j.chart.result[0].meta.regularMarketPrice}<br>`}
     catch(e){m+=`<span class="dn">Fiyat: başarısız (${esc(e.message)})</span><br>`}
