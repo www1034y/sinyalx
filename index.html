@@ -142,7 +142,7 @@ let busy=false;
 function saveCache(){const c={};ASSETS.forEach(a=>{if(a.closes)c[a.sym]={closes:a.closes,high:a.high,low:a.low,open:a.open,vol:a.vol,times:a.times,upd:a.upd,news:a.news}});store.set('sx-cache3',c)}
 async function loadAll(){
   if(busy)return;busy=true;
-  await pool(ASSETS.filter(a=>a.src!=='derived'),loadOne);derive();saveCache();
+  await pool(ASSETS.filter(a=>a.src!=='derived'&&!a.tmp),loadOne);derive();saveCache();
   busy=false;afterData();
 }
 
@@ -185,7 +185,7 @@ let newsBusy=false;
 async function loadAllNews(){
   if(newsBusy||!WORKER())return;newsBusy=true;
   await loadMarketNews();afterData();
-  await pool(ASSETS.filter(a=>a.closes),loadNews,3);
+  await pool(ASSETS.filter(a=>a.closes&&!a.tmp),loadNews,3);
   newsBusy=false;saveCache();afterData();
 }
 
@@ -354,7 +354,7 @@ function setStatus(){
   const st=$('#st'),ok=ASSETS.filter(a=>a.an).length,tot=ASSETS.length;
   if(!WORKER()){st.className='warn';st.innerHTML='Veri için ⚙ Ayarlar’dan Worker adresini gir.';return}
   const t=Math.max(0,...ASSETS.map(a=>a.upd||0));
-  st.className=ok<tot/2?'warn':'';st.textContent=`${ok}/${tot} varlık · güncelleme ${t?new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'–'} · fiyatlar ~15 dk gecikmeli`;
+  st.className=ok<tot/2?'warn':'';st.textContent=`${ok}/${tot} varlık · güncelleme ${t?new Date(t).toLocaleTimeString('tr-TR',{hour:'2-digit',minute:'2-digit'}):'–'} · fiyatlar ~15 dk gecikmeli${scanState.run?` · tarama ${scanState.done}/${scanState.total}`:''}`;
 }
 function afterData(){refresh();setStatus();if(document.activeElement!==$('#q'))render();if(OPEN&&$('#sheet').classList.contains('open')&&OPEN!=='__settings'){const y=$('#sheet').scrollTop;detail(OPEN);$('#sheet').scrollTop=y}}
 
@@ -362,7 +362,7 @@ function afterData(){refresh();setStatus();if(document.activeElement!==$('#q'))r
 function match(a,q){q=q.toLowerCase().trim();if(!q)return true;
   const al={altın:'gram',altin:'gram',dolar:'usdtry',euro:'eurtry',sterlin:'gbptry',gümüş:'xag',gumus:'xag',thy:'thyao',bist:'xu100','bist100':'xu100'};
   return(a.sym+' '+a.name+' '+CATS[a.cat]).toLowerCase().includes(q)||(al[q]&&a.sym.toLowerCase()===al[q])}
-const list=()=>ASSETS.filter(a=>(CAT==='all'||a.cat===CAT)&&match(a,$('#q').value));
+const list=()=>ASSETS.filter(a=>!a.tmp&&(CAT==='all'||a.cat===CAT)&&match(a,$('#q').value));
 const unit=a=>a.cat==='altin'&&a.sym!=='GRAM'?'$':'₺';
 function row(a){
   if(!a.an)return `<div class="card" data-s="${a.sym}"><div class="l"><div class="sym">${a.sym} <span class="badge b-na">${a.status==='err'?'veri yok':'yükleniyor'}</span></div><div class="sub">${esc(a.name)}</div></div></div>`;
@@ -378,7 +378,7 @@ const moodTxt=s=>s>.15?'Olumlu':s<-.15?'Olumsuz':'Nötr';
 function newsItem(n,sym){return `<a class="news" href="${esc(n.link||'#')}" target="_blank" rel="noopener"><small>${sym?sym+' · ':''}${esc(n.pub||'')} · ${ago(n.t)}</small><div>${esc(n.txt)}</div>
   <span class="badge ${n.s>0?'b-al':n.s<0?'b-sat':'b-tut'}">${n.s>0?'Olumlu':n.s<0?'Olumsuz':'Nötr'}</span></a>`}
 function overview(){
-  const x=ASSETS.find(a=>a.sym==='XU100'),A=ASSETS.filter(a=>a.an&&a.sym!=='XU100'),al=A.filter(a=>a.lb.includes('AL')).length,sa=A.filter(a=>a.lb.includes('SAT')).length;
+  const x=ASSETS.find(a=>a.sym==='XU100'),A=ASSETS.filter(a=>a.an&&!a.tmp&&a.sym!=='XU100'),al=A.filter(a=>a.lb.includes('AL')).length,sa=A.filter(a=>a.lb.includes('SAT')).length;
   if(!x||!x.an)return '';
   return `<div class="box" style="margin-bottom:10px" data-s="XU100"><div style="display:flex;justify-content:space-between;align-items:center"><div><div class="sub">BIST 100 · ${H==='short'?'kısa':'uzun'} vade</div><span class="big">${fmt(x.an.p)}</span> <span class="${x.chg>=0?'up':'dn'}">${pct(x.chg)}</span></div>
   <span class="badge ${cls(x.lb)}" style="font-size:14px">${x.lb}</span></div>
@@ -391,10 +391,12 @@ function render(){
     h+=`<div class="chips" style="padding-top:0">${['all','AL','SAT','TUT'].map(f=>`<button data-f="${f}" class="${FILT===f?'on':''}">${f==='all'?'Hepsi':f}</button>`).join('')}</div>`;
     if(FILT!=='all')L=L.filter(a=>a.lb.includes(FILT));
     h+=`<h3>${H==='short'?'Kısa vade (günler–haftalar)':'Uzun vade (aylar)'} · en güçlü sinyaller</h3>`;
-    h+=L.length?L.map(row).join(''):(list().length?'<div class="empty">Sinyal yok veya veri yükleniyor.</div>':addBox(q));
+    h+=L.length?L.map(row).join(''):(list().length||scanList(q,'all',1).L.length?'':'<div class="empty">Sinyal yok veya veri yükleniyor.</div>');
+    h+=scanSection(q,q?60:20);if(q&&!list().length&&!scanList(q,'all',1).L.length)h+=addBox(q);
   }else if(VIEW==='mkt'){
-    const L=list();Object.keys(CATS).forEach(k=>{const g=L.filter(a=>a.cat===k);if(g.length)h+=`<h3>${CATS[k]}</h3>`+g.map(row).join('')});
-    if(!L.length)h=addBox(q);
+    const L=list();h+=`<div class="chips" style="padding-top:0">${['all','AL','SAT','TUT'].map(f=>`<button data-f="${f}" class="${FILT===f?'on':''}">${f==='all'?'Hepsi':f}</button>`).join('')}</div>`;
+    Object.keys(CATS).forEach(k=>{const g=L.filter(a=>a.cat===k&&(FILT==='all'||a.lb.includes(FILT)));if(g.length)h+=`<h3>${CATS[k]}</h3>`+g.map(row).join('')});
+    h+=scanSection(q,q?100:40);if(q&&!L.length&&!scanList(q,'all',1).L.length)h+=addBox(q);
   }else if(VIEW==='news'){
     const N=[];ASSETS.forEach(a=>a.news.forEach(n=>N.push({a,...n})));N.sort((x,y)=>y.t-x.t);
     const L=N.filter(n=>(CAT==='all'||n.a.cat===CAT)&&(!q||match(n.a,q)||n.txt.toLowerCase().includes(q.toLowerCase())));
@@ -408,12 +410,12 @@ function render(){
 let btRun=false;
 async function runBT(){
   if(btRun)return;btRun=true;
-  const L=ASSETS.filter(a=>a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100');
+  const L=ASSETS.filter(a=>!a.tmp&&a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100');
   for(const a of L){const b=BT[a.sym];if(!b||b.ts!==a.times[a.times.length-1]){BT[a.sym]=backtest(a);if(VIEW==='info')info();await new Promise(r=>setTimeout(r,0))}}
   btRun=false;if(VIEW==='info')info();
 }
 function info(){
-  const L=ASSETS.filter(a=>a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100'),rows=L.map(a=>BT[a.sym]).filter(Boolean);
+  const L=ASSETS.filter(a=>!a.tmp&&a.closes&&a.closes.length>=MIN+110&&a.sym!=='XU100'),rows=L.map(a=>BT[a.sym]).filter(Boolean);
   const avg=k=>rows.length?rows.reduce((s,x)=>s+x[k],0)/rows.length:0;
   $('#main').innerHTML=`<h3>Nasıl çalışır?</h3><div class="box"><ul>
   <li><b>Altı kategori:</b> Trend, momentum, aşırılık/dönüş, hacim, piyasa ve göreceli güç, haber. Her biri −1…+1 puan alır, ağırlıklı ortalaması skoru verir.</li>
@@ -530,6 +532,84 @@ function settings(){
     $('#msg').innerHTML=m};
 }
 
+// ---------- Tüm BIST taraması ----------
+const ALL_BIST=`A1CAP ACSEL ADEL ADESE ADGYO AEFES AFYON AGESA AGHOL AGROT AGYO AHGAZ AKBNK AKCNS AKENR AKFGY AKFYE AKGRT AKMGY AKSA AKSEN AKSGY AKSUE AKYHO ALARK ALBRK ALCAR ALCTL ALFAS ALGYO ALKA ALKIM ALKLC ALTNY ALVES ANELE ANGEN ANHYT ANSGR ARASE ARCLK ARDYZ ARENA ARMGD ARSAN ARTMS ARZUM ASCEL ASELS ASGYO ASTOR ASUZU ATAGY ATAKP ATATP ATEKS ATLAS ATSYH AVGYO AVHOL AVOD AVPGY AVTUR AYCES AYDEM AYEN AYES AYGAZ AZTEK
+BAGFS BAKAB BALAT BANVT BARMA BASCM BASGZ BAYRK BEGYO BERA BEYAZ BFREN BIENY BIGCH BIMAS BINHO BIOEN BIZIM BJKAS BLCYT BMSCH BMSTL BNTAS BOBET BORLS BORSK BOSSA BRISA BRKSN BRKVY BRLSM BRMEN BRSAN BRYAT BSOKE BTCIM BUCIM BURCE BURVA BVSAN BYDNR
+CANTE CASA CATES CCOLA CELHA CEMAS CEMTS CEOEM CIMSA CLEBI CMBTN CMENT CONSE COSMO CRDFA CRFSA CUSAN CVKMD CWENE
+DAGHL DAGI DAPGM DARDL DENGE DERHL DERIM DESA DESPC DEVA DGATE DGGYO DGNMO DIRIT DITAS DMRGD DMSAS DNISI DOAS DOBUR DOCO DOFER DOGUB DOHOL DOKTA DURDO DYOBY DZGYO
+EBEBK ECILC ECZYT EDATA EDIP EGEEN EGEPO EGGUB EGPRO EGSER EKGYO EKIZ EKOS EKSUN ELITE EMKEL EMNIS ENERY ENJSA ENKAI ENSRI EPLAS ERBOS ERCB EREGL ERSU ESCAR ESCOM ESEN ETILR ETYAT EUHOL EUKYO EUPWR EUREN EUYO EYGYO
+FADE FENER FLAP FMIZP FONET FORMT FORTE FRIGO FROTO FZLGY
+GARAN GARFA GEDIK GEDZA GENIL GENTS GEREL GESAN GIPTA GLBMD GLCVY GLRYH GLYHO GMTAS GOKNR GOLTS GOODY GOZDE GRNYO GRSEL GRTRK GSDDE GSDHO GSRAY GUBRF GWIND GZNMI
+HALKB HATEK HATSN HDFGS HEDEF HEKTS HKTM HLGYO HOROZ HRKET HTTBT HUBVC HUNER HURGZ
+ICBCT ICUGS IDGYO IEYHO IHAAS IHEVA IHGZT IHLAS IHLGM IHYAY IMASM INDES INFO INGRM INTEM INVEO INVES IPEKE ISATR ISBIR ISBTR ISCTR ISDMR ISFIN ISGSY ISGYO ISKPL ISKUR ISMEN ISSEN ISYAT ITTFH IZENR IZFAS IZINV IZMDC
+JANTS
+KAPLM KAREL KARSN KARTN KARYE KATMR KAYSE KBORU KCAER KCHOL KENT KERVN KERVT KFEIN KGYO KIMMR KLGYO KLKIM KLMSN KLNMA KLRHO KLSER KLSYN KMPUR KNFRT KOCMT KONKA KONTR KONYA KOPOL KORDS KOTON KOZAA KOZAL KRDMA KRDMB KRDMD KRGYO KRONT KRPLS KRSTL KRTEK KRVGD KSTUR KTLEV KTSKR KUTPO KUVVA KUYAS KZBGY KZGYO
+LIDER LIDFA LILAK LINK LKMNH LMKDC LOGO LRSHO LUKSK
+MAALT MACKO MAGEN MAKIM MAKTK MANAS MARBL MARKA MARTI MAVI MEDTR MEGAP MEGMT MEKAG MEPET MERCN MERIT MERKO METRO METUR MGROS MIATK MIPAZ MMCAS MNDRS MNDTR MOBTL MPARK MRGYO MRSHL MSGYO MTRKS MTRYO MZHLD
+NATEN NETAS NIBAS NTGAZ NTHOL NUGYO NUHCM
+OBAMS OBASE ODAS ODINE OFSYM ONCSM ONRYT ORCAY ORGE ORMA OSMEN OSTIM OTKAR OTTO OYAKC OYAYO OYLUM OYYAT OZGYO OZKGY OZRDN OZSUB
+PAGYO PAMEL PAPIL PARSN PASEU PATEK PCILT PEGYO PEKGY PENGD PENTA PETKM PETUN PGSUS PINSU PKART PKENT PLTUR PNLSN PNSUT POLHO POLTK PRDGS PRKAB PRKME PRZMA PSDTC PSGYO
+QUAGR
+RALYH RAYSG REEDR RNPOL RODRG ROYAL RTALB RUBNS RYGYO RYSAS
+SAFKR SAHOL SAMAT SANEL SANFM SANKO SARKY SASA SAYAS SDTTR SEGYO SEKFK SEKUR SELEC SELGD SELVA SEYKM SILVR SISE SKBNK SKTAS SKYLP SKYMD SMART SMRTG SNGYO SNICA SNKRN SNPAM SODSN SOKE SOKM SONME SRVGY SUMAS SUNTK SURGY SUWEN
+TABGD TARKM TATEN TATGD TAVHL TBORG TCELL TDGYO TEKTU TERA TETMT TEZOL TGSAS THYAO TKFEN TKNSA TLMAN TMPOL TMSN TNZTP TOASO TRCAS TRGYO TRILC TSGYO TSKB TSPOR TTKOM TTRAK TUCLK TUKAS TUPRS TUREX TURGG TURSG
+UFUK ULAS ULKER ULUFA ULUSE ULUUN UMPAS UNLU USAK UZERB
+VAKBN VAKFN VAKKO VANGD VBTYZ VERTU VERUS VESBE VESTL VKFYO VKGYO VKING VRGYO
+YAPRK YATAS YAYLA YBTAS YEOTK YESIL YGGYO YGYO YIGIT YKBNK YKSLN YONGA YUNSA YYAPI YYLGD
+ZEDUR ZOREN ZRGYO`.split(/\s+/);
+let SCAN=store.get('sx-scan',{});
+const scanState={run:false,done:0,total:0,fail:0};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+function mktScore(){const ref=ASSETS.find(a=>a.sym==='XU100');return ref&&ref.an?(ref.an.short+ref.an.long)/200:null}
+async function scanOne(sym){
+  const d=await loadYahoo({y:sym+'.IS'}),c=d.closes;if(c.length<MIN)throw new Error('az veri');
+  const ref=ASSETS.find(a=>a.sym==='XU100'),rr=ref&&ref.closes?ret(ref.closes,60):null,r60=ret(c,60),rel=(rr!=null&&r60!=null)?r60-rr:null;
+  const an=analyze({c,h:d.high,l:d.low,o:d.open,v:d.vol,t:d.times},0,false,rel,mktScore());
+  SCAN[sym]={p:an.p,chg:(c[c.length-1]/c[c.length-2]-1)*100,s:an.short,sl:an.shortLb,c:an.shortConf,l:an.long,ll:an.longLb,lc:an.longConf,ts:Date.now()};
+}
+async function scanAll(force){
+  if(scanState.run||!WORKER())return;
+  const main=new Set(ASSETS.filter(a=>!a.tmp).map(a=>a.sym)),now=Date.now();
+  const todo=ALL_BIST.filter(s=>!main.has(s)&&(force||!SCAN[s]||(SCAN[s].bad?now-SCAN[s].ts>864e5:now-SCAN[s].ts>3*36e5)));
+  if(!todo.length)return;
+  Object.assign(scanState,{run:true,done:0,total:todo.length,fail:0});let i=0;
+  const fail=s=>{SCAN[s]={bad:1,ts:Date.now()};scanState.fail++};
+  await Promise.all(Array.from({length:4},async()=>{while(i<todo.length){const s=todo[i++];
+    try{await scanOne(s)}catch(e){if(/429/.test(e.message)){await sleep(15000);try{await scanOne(s)}catch(e2){fail(s)}}else fail(s)}
+    scanState.done++;if(scanState.done%15===0){store.set('sx-scan',SCAN);setStatus();if((VIEW==='mkt'||VIEW==='sig')&&!OPEN&&document.activeElement!==$('#q'))render()}
+    await sleep(100)}}));
+  store.set('sx-scan',SCAN);scanState.run=false;setStatus();render();
+}
+function scanList(q,filt,limit){
+  const k=H==='short'?['s','sl']:['l','ll'],main=new Set(ASSETS.filter(a=>!a.tmp).map(a=>a.sym));q=q.trim().toUpperCase();
+  let L=ALL_BIST.filter(s=>!main.has(s)&&(!q||s.includes(q))).map(s=>({s,r:SCAN[s]}));
+  if(!q)L=L.filter(x=>x.r&&!x.r.bad);
+  if(filt!=='all')L=L.filter(x=>x.r&&!x.r.bad&&x.r[k[1]].includes(filt));
+  L.sort((a,b)=>(b.r&&!b.r.bad?Math.abs(b.r[k[0]]):-1)-(a.r&&!a.r.bad?Math.abs(a.r[k[0]]):-1));
+  return{L:L.slice(0,limit),total:L.length}
+}
+function scanRow(x){
+  const r=x.r,k=H==='short'?['s','sl','c']:['l','ll','lc'];
+  if(!r)return `<div class="card" data-scan="${x.s}"><div class="l"><div class="sym">${x.s} <span class="badge b-na">dokun, yükle</span></div><div class="sub">BIST</div></div></div>`;
+  if(r.bad)return `<div class="card" data-scan="${x.s}"><div class="l"><div class="sym">${x.s} <span class="badge b-na">veri yok</span></div><div class="sub">BIST</div></div></div>`;
+  const col=r[k[0]]>=0?'var(--up)':'var(--dn)';
+  return `<div class="card" data-scan="${x.s}"><div class="l"><div class="sym">${x.s} <span class="badge ${cls(r[k[1]])}">${r[k[1]]}</span></div><div class="sub">BIST · güven: ${r[k[2]]} · haber hariç</div><div class="bar"><i style="width:${Math.abs(r[k[0]])}%;background:${col}"></i></div></div>
+    <div class="r"><div class="sym">₺${fmt(r.p)}</div><div class="${r.chg>=0?'up':'dn'}" style="font-size:13px">${pct(r.chg)}</div></div></div>`}
+function scanSection(q,limit){
+  if(CAT!=='all'&&CAT!=='bist')return '';
+  const {L,total}=scanList(q,FILT,limit),n=Object.values(SCAN).filter(r=>!r.bad).length;
+  let h=`<h3>Tüm BIST taraması · ${n} hisse${scanState.run?` · taranıyor ${scanState.done}/${scanState.total}`:''}</h3>`;
+  if(!WORKER())return h+'<div class="empty">Tarama için Worker adresi gerekli.</div>';
+  h+=L.length?L.map(scanRow).join(''):`<div class="sub" style="padding:8px">${scanState.run?'Tarama sürüyor, birkaç dakika sürebilir…':'Sonuç yok.'}</div>`;
+  if(total>L.length)h+=`<div class="sub" style="padding:6px;text-align:center">${total-L.length} hisse daha var; aramayla bulabilirsin</div>`;
+  return h+`<div class="chips"><button id="rescan">↻ Taramayı yenile</button></div>`}
+async function openScan(sym){
+  let a=ASSETS.find(x=>x.sym===sym);
+  if(!a){a=Object.assign({cat:'bist',sym,name:sym,y:sym+'.IS',src:'yahoo',nq:sym+' hisse',closes:null,high:null,low:null,open:null,vol:null,times:null,status:'loading',news:[],sent:0,an:null,sc:0,lb:'—',chg:0,tmp:1});ASSETS.push(a)}
+  detail(sym);
+  if(!a.closes||(a.tmp&&Date.now()-(a.upd||0)>120000)){await loadOne(a);refresh();if(OPEN===sym)detail(sym);if(a.closes){await loadNews(a);refresh();if(OPEN===sym)detail(sym)}}
+}
+
 // ---------- olaylar ----------
 $('#cats').innerHTML=[['all','Tümü'],...Object.entries(CATS)].map(([k,v])=>`<button data-c="${k}" class="${k==='all'?'on':''}">${v}</button>`).join('');
 $('#cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;CAT=b.dataset.c;document.querySelectorAll('#cats button').forEach(x=>x.classList.toggle('on',x===b));render()};
@@ -545,12 +625,15 @@ $('#main').onclick=async e=>{
       buildAssets();$('#q').value=s;await loadAll();loadNews(ASSETS.find(x=>x.sym===s)).then(afterData)}
     catch(err){ad.textContent='Bulunamadı ('+err.message+')'}return}
   const f=e.target.closest('[data-f]');if(f){FILT=f.dataset.f;render();return}
+  if(e.target.closest('#rescan')){scanAll(true);return}
+  const sc=e.target.closest('[data-scan]');if(sc){openScan(sc.dataset.scan);return}
   const c=e.target.closest('[data-s]');if(c)detail(c.dataset.s)};
 
 // ---------- başlat ----------
 buildAssets();refresh();setStatus();render();
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
-loadAll().then(loadAllNews);
+loadAll().then(()=>{scanAll();return loadAllNews()});
+setInterval(()=>{if(!document.hidden)scanAll()},1800000);
 setInterval(()=>{if(!document.hidden)loadAll()},300000);
 setInterval(()=>{if(!document.hidden)loadAllNews()},900000);
 </script>
