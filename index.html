@@ -59,7 +59,7 @@ input.f{width:100%;background:var(--card2);border:1px solid var(--bd);color:var(
 <div id="st" class="warn">Veri yükleniyor…</div>
 <header>
   <div class="brand"><b>Sinyal<span>X</span></b>
-    <div style="display:flex;gap:6px;align-items:center"><div class="seg" id="hz"><button data-h="short" class="on">Kısa</button><button data-h="long">Uzun</button></div><button class="x" id="gear">⚙</button></div></div>
+    <div style="display:flex;gap:6px;align-items:center"><div class="seg" id="hz"><button data-h="short" class="on">Kısa</button><button data-h="long">Uzun</button></div><button class="x" id="reload">⟳</button><button class="x" id="gear">⚙</button></div></div>
   <input id="q" placeholder="Ara: THYAO, altın, dolar, euro…" autocomplete="off">
   <div class="chips" id="cats"></div>
 </header>
@@ -147,12 +147,26 @@ async function loadAll(){
 }
 
 // ---------- haber (Google Haberler RSS, Türkçe, son günler) ----------
-const POS=['rekor','yüksel','artış','artırdı','büyüme','büyüdü','güçlü','kâr','kar açıkla','temettü','bedelsiz','olumlu','pozitif','onay','anlaşma','sipariş','ihale','talep','toparlan','beklentilerin üzerinde','hedef fiyat','al tavsiye','endeks rekor','faiz indirim','indirim','güçlendi','ralli','alım'];
-const NEG=['düş','gerile','geriledi','zarar','risk','soruşturma','ceza','iflas','zayıf','satış baskısı','beklentilerin altında','kaybet','belirsizlik','daral','uyarı','dava','kriz','savaş','yaptırım','faiz artır','panik','sert satış','çöktü','tedirgin','kayıp','borç','haciz','el koy'];
-function senti(t){t=t.toLowerCase();let s=0;POS.forEach(w=>{if(t.includes(w))s++});NEG.forEach(w=>{if(t.includes(w))s--});return Math.max(-1,Math.min(1,s/2))}
-function sentOf(news){ // zamanla azalan ağırlık (yarı ömür ~2 gün)
+const LEX=[
+ // [kök kelime/ifade, ağırlık]  (+ olumlu, − olumsuz)
+ ['rekor kâr',3],['rekor',2],['temettü',2],['bedelsiz',2],['hedef fiyatını yüksel',2],['hedef fiyat',1],['al tavsiye',2],['endeks rekor',2],['ihale kazan',2],['sipariş',1.5],['sözleşme imzala',1.5],['anlaşma',1],
+ ['kâr açıkla',1.5],['kar açıkla',1.5],['net kâr',1],['kâr artış',2],['bilanço beklenti',0],['beklentilerin üzerinde',2],['güçlü bilanço',2],['büyüme',1],['büyüdü',1],['arttı',1],['artırdı',1],['yüksel',1],['yükseliş',1],['ralli',1.5],['toparlan',1],['güçlen',1],['olumlu',1],['pozitif',1],['onay',1],['faiz indirim',2],['indirim',0.5],['geri alım',1.5],['yatırım',0.5],['ihracat artış',1.5],['rekor ihracat',2],
+ ['iflas',-3],['konkordato',-3],['haciz',-3],['el koy',-2.5],['işlem yasağı',-3],['işlem sırası kapat',-2],['soruşturma',-2.5],['ceza',-2],['spk ceza',-2.5],['manipülasyon',-2.5],['dava',-1.5],['tedbir',-1.5],['zarar açıkla',-2.5],['zarar etti',-2],['zarar',-1.5],['beklentilerin altında',-2],['zayıf bilanço',-2],['kâr düş',-2],['kar düş',-2],['satış baskısı',-2],['sert satış',-2.5],['sert düş',-2.5],['çöktü',-3],['çöküş',-3],['düşüş',-1],['düştü',-1],['geriledi',-1],['gerile',-1],['kaybet',-1],['kayıp',-1],['daral',-1],['azaldı',-1],['uyarı',-1],['risk',-1],['belirsizlik',-1],['kriz',-2],['savaş',-2],['yaptırım',-2],['faiz artır',-2],['panik',-2.5],['tedirgin',-1.5],['borç',-0.5],['istifa',-1],['tasfiye',-2],['fiyat düşür',-1]];
+const NEGATE=['değil','olmadı','olmayacak','yok ','iptal','reddedildi'];
+const TAGS=[['Bilanço',/bilanço|çeyrek sonuç|net kâr|net kar|finansal sonuç/],['Temettü',/temettü|kâr payı/],['Bedelsiz',/bedelsiz|bedelli/],['Faiz',/faiz|tcmb|merkez bankası|fed /],['Dava/Soruşturma',/soruşturma|dava|ceza|spk|haciz|tedbir/],['Sipariş/İhale',/sipariş|ihale|sözleşme|anlaşma/],['Hedef fiyat',/hedef fiyat|tavsiye/],['Geri alım',/geri alım/],['Halka arz',/halka arz/],['Genel kurul',/genel kurul/],['Enflasyon',/enflasyon|tüfe|üfe/],['Kur',/dolar|euro|kur /]];
+function senti(t){
+  t=' '+t.toLowerCase()+' ';let s=0;
+  for(const [w,k] of LEX){const i=t.indexOf(w);if(i<0)continue;
+    const near=t.slice(i,i+w.length+22);const neg=NEGATE.some(n=>near.includes(n));
+    s+=neg?-k*.7:k}
+  return clamp(s/3)}
+function tagsOf(t){t=' '+t.toLowerCase()+' ';return TAGS.filter(x=>x[1].test(t)).map(x=>x[0]).slice(0,3)}
+function relOf(title,a){ // haber varlıkla ne kadar ilgili
+  if(!a)return .6;const t=title.toLowerCase(),names=[a.sym.toLowerCase(),...(a.name||'').toLowerCase().split(/\s+/).filter(w=>w.length>3)];
+  return names.some(n=>t.includes(n))?1:.5}
+function sentOf(news){ // zamanla azalan ağırlık (yarı ömür ~2 gün) × ilgi
   let ws=0,sw=0;const now=Date.now();
-  news.forEach(n=>{const age=(now-n.t)/36e5;if(age>24*7)return;const w=Math.exp(-age/48);ws+=w*n.s;sw+=w});
+  news.forEach(n=>{const age=(now-n.t)/36e5;if(age>24*7)return;const w=Math.exp(-age/48)*(n.rel??1);ws+=w*n.s;sw+=w});
   return sw?ws/sw:0}
 function parseRSS(xml){
   const d=new DOMParser().parseFromString(xml,'text/xml'),out=[];
@@ -161,18 +175,18 @@ function parseRSS(xml){
     let title=g('title'),src=g('source');
     if(src&&title.endsWith(' - '+src))title=title.slice(0,-(src.length+3));
     const t=Date.parse(g('pubDate'))||0;
-    if(title)out.push({txt:title,pub:src,link:g('link'),t,s:senti(title)});
+    if(title)out.push({txt:title,pub:src,link:g('link'),t,s:senti(title),tags:tagsOf(title)});
   });
   return out;
 }
 async function fetchNews(q,n=8){
   const u=`https://news.google.com/rss/search?q=${encodeURIComponent(q+' when:3d')}&hl=tr&gl=TR&ceid=TR:tr`;
   const x=await fget(viaW(u),20000,true);
-  return parseRSS(x).sort((a,b)=>b.t-a.t).slice(0,n);
+  const seen=new Set();return parseRSS(x).sort((a,b)=>b.t-a.t).filter(i=>{const k=i.txt.toLowerCase().replace(/[^a-zçğıöşü0-9]/g,'').slice(0,45);if(seen.has(k))return false;seen.add(k);return true}).slice(0,n);
 }
 async function loadNews(a){
   if(!WORKER())return;
-  try{a.news=await fetchNews(a.nq||a.name,6);a.newsErr=null}catch(e){a.newsErr=e.message}
+  try{a.news=(await fetchNews(a.nq||a.name,8)).map(n=>({...n,rel:relOf(n.txt,a)}));a.newsErr=null;a.newsAt=Date.now()}catch(e){a.newsErr=e.message}
   a.sent=sentOf(a.news);
 }
 async function loadMarketNews(){
@@ -376,7 +390,7 @@ function addBox(q){
 const ago=t=>{if(!t)return'';const m=Math.floor((Date.now()-t)/60000);return m<60?Math.max(m,1)+' dk önce':m<1440?Math.floor(m/60)+' sa önce':Math.floor(m/1440)+' gün önce'};
 const moodTxt=s=>s>.15?'Olumlu':s<-.15?'Olumsuz':'Nötr';
 function newsItem(n,sym){return `<a class="news" href="${esc(n.link||'#')}" target="_blank" rel="noopener"><small>${sym?sym+' · ':''}${esc(n.pub||'')} · ${ago(n.t)}</small><div>${esc(n.txt)}</div>
-  <span class="badge ${n.s>0?'b-al':n.s<0?'b-sat':'b-tut'}">${n.s>0?'Olumlu':n.s<0?'Olumsuz':'Nötr'}</span></a>`}
+  <span class="badge ${n.s>.1?'b-al':n.s<-.1?'b-sat':'b-tut'}">${n.s>.1?'Olumlu':n.s<-.1?'Olumsuz':'Nötr'}</span>${(n.tags||[]).map(t=>`<span class="badge b-na" style="margin-left:4px">${t}</span>`).join('')}</a>`}
 function overview(){
   const x=ASSETS.find(a=>a.sym==='XU100'),A=ASSETS.filter(a=>a.an&&!a.tmp&&a.sym!=='XU100'),al=A.filter(a=>a.lb.includes('AL')).length,sa=A.filter(a=>a.lb.includes('SAT')).length;
   if(!x||!x.an)return '';
@@ -463,6 +477,16 @@ function summary(a,hz,u){
   P.push(`<b>Sonuç: ${lb} (güven: ${cf}).</b> ${lvlTxt[0].toUpperCase()+lvlTxt.slice(1)}. ${sc>=22?`${u}${fmt(an.res)} direnci aşılırsa yükseliş güçlenir; ${u}${fmt(an.sup)} desteğinin altında kapanış senaryoyu bozar.`:sc<=-22?`${u}${fmt(an.sup)} desteğinin altında kalınırsa düşüş sürebilir; ${u}${fmt(an.res)} üzerinde kapanış senaryoyu bozar.`:`Fiyat ${u}${fmt(an.sup)} destek ile ${u}${fmt(an.res)} direnç arasında; kırılım yönünü bekle.`}`);
   return P.join(' ');
 }
+function newsBox(a){
+  const N=a.news;if(!N.length)return '<div class="box sub">Analiz edilecek haber yok.</div>';
+  const pos=N.filter(n=>n.s>.1),neg=N.filter(n=>n.s<-.1),neu=N.length-pos.length-neg.length,ev={};
+  N.forEach(n=>(n.tags||[]).forEach(t=>ev[t]=(ev[t]||0)+1));
+  const tp=pos.slice().sort((x,y)=>y.s-x.s)[0],tn=neg.slice().sort((x,y)=>x.s-y.s)[0],last=N[0];
+  const mood=moodTxt(a.sent),impact=Math.abs(a.sent)>.5?'güçlü':Math.abs(a.sent)>.25?'orta':'zayıf';
+  return `<div class="box" style="font-size:14px;line-height:1.5"><div class="grid2" style="margin-bottom:8px"><div><div class="sub">Haber duygusu</div><b class="${a.sent>.15?'up':a.sent<-.15?'dn':''}">${mood}</b> <span class="sub">(${a.sent.toFixed(2)}, etki ${impact})</span></div><div><div class="sub">Dağılım</div><span class="up">${pos.length} olumlu</span> · <span class="dn">${neg.length} olumsuz</span> · ${neu} nötr</div></div>
+  ${Object.keys(ev).length?`<div class="sub" style="margin-bottom:6px">Öne çıkan konular: ${Object.entries(ev).sort((x,y)=>y[1]-x[1]).map(([k,v])=>`${k} (${v})`).join(', ')}</div>`:''}
+  ${tp?`<div><span class="up">▲ En olumlu:</span> ${esc(tp.txt)}</div>`:''}${tn?`<div style="margin-top:4px"><span class="dn">▼ En olumsuz:</span> ${esc(tn.txt)}</div>`:''}
+  <div class="sub" style="margin-top:6px">En yeni haber ${ago(last.t)} yayımlandı. ${a.sent>.25?'Haber akışı fiyatı destekliyor.':a.sent<-.25?'Haber akışı fiyat üzerinde baskı yaratabilir.':'Haber akışı belirleyici değil.'} Sinyalde haberin payı küçüktür (kısa vadede %8–12), teknik görünümü tek başına değiştirmez.</div></div>`}
 function scorecard(cats){
   return Object.keys(cats).map(k=>{const c=cats[k];if(c.av===false)return `<div style="margin:10px 0 2px"><b>${CATN[k]}</b> <span class="sub">· veri yok</span></div>`;
     const v=Math.round(c.s*100),col=v>=0?'var(--up)':'var(--dn)';
@@ -500,13 +524,14 @@ function detail(sym){
     <tr><td>SMA 20 / 50 / 200</td><td>${fmt(an.s20)} / ${fmt(an.s50)} / ${fmt(an.s200)}</td></tr>
     <tr><td>Getiri 10g / 30g / 90g</td><td>${pct(an.mom10*100)} / ${an.mom30!=null?pct(an.mom30*100):'–'} / ${pct(an.mom90*100)}</td></tr>
     <tr><td>52 hafta dip / zirve</td><td>${fmt(an.lo52)} / ${fmt(an.hi52)}</td></tr></table></div>
-    <h3>Güncel haberler</h3>${a.news.length?a.news.map(n=>newsItem(n)).join(''):'<div class="sub">Haber yok'+(WORKER()?(a.newsErr?' ('+esc(a.newsErr)+'). Worker kodunu güncelle.':' veya yükleniyor.'):' (Worker adresi gerekli).')+'</div>'}
+    <h3>Haber analizi</h3>${newsBox(a)}<h3>Güncel haberler</h3>${a.news.length?a.news.map(n=>newsItem(n)).join(''):'<div class="sub">Haber yok'+(WORKER()?(a.newsErr?' ('+esc(a.newsErr)+'). Worker kodunu güncelle.':' veya yükleniyor.'):' (Worker adresi gerekli).')+'</div>'}
     <h3>Bu varlıkta geçmiş test (komisyonlu)</h3><div class="box">${b?`<table><tr><td>Strateji getirisi</td><td class="${b.ret>=0?'up':'dn'}">${pct(b.ret)}</td></tr><tr><td>Al-tut getirisi</td><td>${pct(b.bh)}</td></tr>
     <tr><td>İşlem / isabet</td><td>${b.tr} / ${b.wr.toFixed(0)}%</td></tr><tr><td>Kâr faktörü</td><td>${b.pf.toFixed(2)}</td></tr><tr><td>Maks. düşüş</td><td>${b.dd.toFixed(1)}%</td></tr><tr><td>Test süresi</td><td>${b.days} gün</td></tr></table>
     <div class="sub" style="white-space:normal;margin-top:6px">${b.tr<3?'İşlem sayısı az, bu sonuç güvenilir bir ölçü değil. ':''}${b.ret>b.bh&&b.pf>1.2&&b.tr>=3?'Bu varlıkta strateji geçmişte al-tutu geçmiş.':'Bu varlıkta strateji geçmişte al-tutu geçememiş veya kanıt yetersiz; sinyale temkinli yaklaş.'}</div>`:'<div class="sub">Test için yeterli veri yok.</div>'}</div>
     ${a.custom?'<button class="btn" id="rm" style="background:var(--dn)">Listeden kaldır</button>':''}`;
   }
   $('#sheet').innerHTML=head+body+'<div class="warn">Yatırım tavsiyesi değildir. Kâr garantisi yoktur.</div>';
+  if(a.an&&WORKER()&&!a.newsBusy&&Date.now()-(a.newsAt||0)>300000){a.newsBusy=true;a.newsAt=Date.now();loadNews(a).finally(()=>{a.newsBusy=false;refresh();if(OPEN===a.sym){const y=$('#sheet').scrollTop;detail(a.sym);$('#sheet').scrollTop=y}})}
   $('#sheet').classList.add('open');
   $('#close').onclick=()=>{OPEN=null;$('#sheet').classList.remove('open')};
   $('#fav').onclick=()=>{favs.has(a.sym)?favs.delete(a.sym):favs.add(a.sym);store.set('sx-favs',[...favs]);a.fav=favs.has(a.sym);$('#fav').textContent=a.fav?'★':'☆';render()};
@@ -616,6 +641,7 @@ $('#cats').onclick=e=>{const b=e.target.closest('button');if(!b)return;CAT=b.dat
 $('#hz').onclick=e=>{const b=e.target.closest('button');if(!b)return;H=b.dataset.h;document.querySelectorAll('#hz button').forEach(x=>x.classList.toggle('on',x===b));refresh();render();if(OPEN&&OPEN!=='__settings')detail(OPEN)};
 $('#nav').onclick=e=>{const b=e.target.closest('button');if(!b)return;VIEW=b.dataset.v;document.querySelectorAll('#nav button').forEach(x=>x.classList.toggle('on',x===b));render();scrollTo(0,0)};
 $('#q').oninput=render;$('#gear').onclick=settings;
+$('#reload').onclick=()=>{$('#st').textContent='Yenileniyor…';loadAll().then(()=>loadAllNews())};
 $('#main').onclick=async e=>{
   const ad=e.target.closest('[data-add]');
   if(ad){const s=ad.dataset.q,y=s+'.IS';
@@ -635,7 +661,8 @@ if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.
 loadAll().then(()=>{scanAll();return loadAllNews()});
 setInterval(()=>{if(!document.hidden)scanAll()},1800000);
 setInterval(()=>{if(!document.hidden)loadAll()},300000);
-setInterval(()=>{if(!document.hidden)loadAllNews()},900000);
+setInterval(()=>{if(!document.hidden)loadAllNews()},600000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){const tp=Math.max(0,...ASSETS.map(a=>a.upd||0)),tn=Math.max(0,...ASSETS.map(a=>a.newsAt||0));if(Date.now()-tp>240000){loadAll().then(()=>Date.now()-tn>600000?loadAllNews():0)}else if(Date.now()-tn>600000)loadAllNews()}});
 </script>
 </body>
 </html>
